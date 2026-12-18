@@ -336,19 +336,20 @@ export function AppProvider({ children }) {
   // ---------- Copilot chats ----------
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
   const chat = activeChat?.messages || [];
-  /** Replaces the active chat's messages (creating the chat on the first message). */
+  /** Replaces the active chat's messages (creating the chat on the first message), or chatId's. Returns the chat id. */
   const activeIdRef = useRef(activeChatId);
   const createdIdRef = useRef(null);
   useEffect(() => {
     activeIdRef.current = activeChatId;
   }, [activeChatId]);
   const setChat = useCallback(
-    (updater) => {
+    (updater, chatId) => {
       // Pick the chat id outside the state updater (updaters must stay pure).
-      // A chat created moments ago isn't in chatsRef until the next render, so remember it:
-      // streamed replies call this many times before React re-renders.
-      let id = activeIdRef.current;
-      const exists = !!id && (id === createdIdRef.current || chatsRef.current.some((c) => c.id === id));
+      // With chatId, update that chat (a streaming reply keeps writing to the chat it started in,
+      // even if the user opens another one). Otherwise the active chat, created on the first message.
+      // A chat created moments ago isn't in chatsRef until the next render, so remember it.
+      let id = chatId || activeIdRef.current;
+      const exists = !!id && (!!chatId || id === createdIdRef.current || chatsRef.current.some((c) => c.id === id));
       if (!exists) {
         id = newChat().id;
         activeIdRef.current = id;
@@ -361,6 +362,7 @@ export function AppProvider({ children }) {
         const updated = { ...current, messages, title: current.title === 'New chat' ? titleFor(messages) : current.title, updatedAt: Date.now() };
         return [updated, ...list.filter((c) => c.id !== id)];
       });
+      return id;
     },
     [setChats, setActiveChatId],
   );

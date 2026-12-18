@@ -99,9 +99,10 @@ export default function Copilot() {
     const next = [...chat, userMsg];
     const replyId = messageId('-a');
     // The reply streams into a placeholder message.
-    setChat([...next, { id: replyId, role: 'assistant', content: '', steps: [], pending: true }]);
+    const chatId = setChat([...next, { id: replyId, role: 'assistant', content: '', steps: [], pending: true }]);
     setThinking(true);
-    const patch = (fn) => setChat((list) => list.map((m) => (m.id === replyId ? fn(m) : m)));
+    // Every update goes to the chat this reply belongs to, never to whichever chat is open.
+    const patch = (fn) => setChat((list) => list.map((m) => (m.id === replyId ? fn(m) : m)), chatId);
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -126,7 +127,8 @@ export default function Copilot() {
       }));
     } catch (err) {
       if (err.name !== 'AbortError') setError(err.message);
-      setChat(next);
+      // Drop the unfinished reply from its own chat (the question stays).
+      setChat((list) => list.filter((m) => m.id !== replyId), chatId);
     } finally {
       setThinking(false);
       abortRef.current = null;
@@ -379,7 +381,7 @@ function Welcome({ onPick }) {
       </Animated.View>
       <Text style={[styles.welcomeTitle, { color: t.text }]}>Your AI career agent</Text>
       <Text style={[styles.welcomeSub, { color: t.textMuted }]}>
-        Copilot searches live listings from six job boards, reads postings, analyzes the market and can save jobs to your tracker — all grounded in real listings.
+        Copilot searches live listings from job boards and company career sites, reads postings, analyzes the market and can save jobs to your tracker — all grounded in real listings.
       </Text>
       <View style={{ gap: 8, width: '100%', marginTop: 8 }}>
         {SUGGESTIONS.map((s, i) => (

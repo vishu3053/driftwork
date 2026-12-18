@@ -11,7 +11,7 @@ import { brand, F, radius, useTheme } from '../theme';
 const PERKS = [
   { icon: 'sparkles', text: 'AI match scores, resume tailoring and interview prep' },
   { icon: 'sync', text: 'Your profile and tracker synced across devices' },
-  { icon: 'globe-outline', text: 'Fresh jobs from 6 remote job boards' },
+  { icon: 'globe-outline', text: 'Fresh jobs from job boards and 30+ company career sites' },
 ];
 
 export default function Welcome() {

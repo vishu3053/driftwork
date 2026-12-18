@@ -46,7 +46,7 @@ Driftwork helps people find remote jobs that actually fit them, and then helps t
 | Feature | What it does |
 |---|---|
 | **Accounts & security** | Animated splash, onboarding, sign up / log in or guest mode, **Sign in with Google and Apple**, **email verification**, password reset, **change password and email** in Settings, and an optional **Face ID / fingerprint app lock**. |
-| **Discover** | Live remote job feed from six job boards with search, category chips, job-type and salary filters, **sort by newest, salary or match**, pull-to-refresh. **Hide** a job or mark it **Not interested** (fed back into matching). Saved jobs are **cached for offline use**. |
+| **Discover** | Live remote job feed from job boards, company career sites and Hacker News with search, category chips, job-type and salary filters, **sort by newest, salary or match**, pull-to-refresh. **Hide** a job or mark it **Not interested** (fed back into matching). Saved jobs are **cached for offline use**. |
 | **Saved searches & alerts** | Save any search and get a **push notification** when new jobs match it. |
 | **Company pages** | Every open role at a company, one tap from any job. |
 | **AI Match Agent** | Scores jobs 0–100 against your profile (skills, seniority, location, salary, visa needs) with reasons and missing skills, then sorts the feed by best match. |
@@ -67,12 +67,12 @@ flowchart LR
   end
   subgraph API["server/ · Node.js + Express"]
     Auth[Auth: scrypt hashes + JWT]
-    Jobs[Job aggregator: 6 sources, de-duplicated]
+    Jobs[Job aggregator: 10+ sources, de-duplicated, skill-tagged]
     DB[(SQLite: users · profiles · tracker · jobs)]
     Feat[AI workflows: match · tailor · interview]
     Agent[Copilot agent loop + tools]
   end
-  Boards[(Remotive · Remote OK · Jobicy · Himalayas · Working Nomads · Arbeitnow)]
+  Boards[(Job boards · company career sites · Hacker News · Adzuna)]
   LLM[[Gemini API (default) or Claude API]]
   UI <--> Store
   UI -- REST --> Auth
@@ -123,7 +123,7 @@ The single-shot features (`server/src/ai/features.js`) use **structured outputs*
 - **Accounts:** expo-secure-store, expo-splash-screen, expo-font
 - **Backend:** Node.js 22.13+, Express, `@anthropic-ai/sdk`, SQLite (`node:sqlite`), jsonwebtoken, express-rate-limit
 - **AI:** Google Gemini by default (`gemini-3.5-flash-lite`, free tier, via `@google/genai`), or Anthropic Claude (`claude-haiku-5-5`, via `@anthropic-ai/sdk`) with `AI_PROVIDER=claude`. Both use function calling and JSON-schema structured output. A free offline mode covers the case with no credentials (below).
-- **Data:** six free, keyless remote-job APIs (below), refreshed every 3–6 hours, plus bundled sample data for offline demos
+- **Data:** six free remote-job board APIs, the public career-site APIs of 35 tech companies (Greenhouse, Ashby, Lever), Hacker News "Who is hiring?" and, with a free key, Adzuna, refreshed every 3–12 hours, plus bundled sample data for offline demos
 
 ### Job sources
 
@@ -135,8 +135,15 @@ The single-shot features (`server/src/ai/features.js`) use **structured outputs*
 | [Himalayas](https://himalayas.app) | `himalayas.app/jobs/api` | Large feed with salaries, seniority and location limits |
 | [Working Nomads](https://www.workingnomads.com) | `workingnomads.com/api/exposed_jobs/` | Curated remote jobs |
 | [Arbeitnow](https://www.arbeitnow.com) | `arbeitnow.com/api/job-board-api` | Mixed feed; only `remote: true` jobs are kept |
+| Company career sites on [Greenhouse](https://www.greenhouse.com), [Ashby](https://www.ashbyhq.com) and [Lever](https://www.lever.co) | `boards-api.greenhouse.io/v1/boards/{company}/jobs`, `api.ashbyhq.com/posting-api/job-board/{company}`, `api.lever.co/v0/postings/{company}` | The public job-board APIs these companies publish their openings through. Jobs come straight from employers such as GitLab, Stripe, Datadog, Coinbase, Mozilla, Anthropic, OpenAI, Notion, Linear, Supabase and Ramp. Only remote roles are kept (Ashby's hybrid roles are left out), at most 25 per company. Add companies with `COMPANY_BOARDS` |
+| [Hacker News](https://news.ycombinator.com) "Who is hiring?" | `hn.algolia.com/api/v1` | The newest monthly thread; top-level posts that say REMOTE are parsed into jobs (company, role, location, salary). Posts from people looking for work are skipped |
+| [Adzuna](https://www.adzuna.com) *(optional)* | `api.adzuna.com/v1/api/jobs/{country}/search/{page}` | Only runs when `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` are set (free key from [developer.adzuna.com](https://developer.adzuna.com)). Covers the UK, US and India by default; remote listings only. Each Adzuna job shows a "Jobs by Adzuna" link, as its terms ask. Its free key is for personal and academic use: a commercial product needs a licence from Adzuna |
 
-Every job keeps its `source` and original `url`: the app shows "via <source>", the Apply button opens the board's own page, and Settings lists each source with a link and its last refresh.
+Every job keeps its `source` and original `url`: the app shows "via <source>", the Apply button opens the original page (for company sites, the company's own careers page), and Settings lists each source with a link and its last refresh.
+
+**Skill tags.** Many sources only tag a job with its department, so the server also reads each posting for about 50 technologies (React, TypeScript, Python, Kubernetes, …) and adds them as tags. Searching or matching by your tech stack then works the same across every source.
+
+**What about LinkedIn?** LinkedIn has no public jobs API, and its terms forbid scraping, so Driftwork doesn't read it. Many of the same roles are covered anyway: companies post them on their own career sites (Greenhouse, Ashby, Lever), which Driftwork reads directly.
 
 ## Project structure
 
@@ -271,7 +278,7 @@ Before publishing, change `ios.bundleIdentifier` and `android.package` in `app.j
 
 ## Credits
 
-Job listings come from the free public APIs of [Remotive](https://remotive.com), [Remote OK](https://remoteok.com), [Jobicy](https://jobicy.com), [Himalayas](https://himalayas.app), [Working Nomads](https://www.workingnomads.com) and [Arbeitnow](https://www.arbeitnow.com). Each listing links back to its original posting.
+Job listings come from the free public APIs of [Remotive](https://remotive.com), [Remote OK](https://remoteok.com), [Jobicy](https://jobicy.com), [Himalayas](https://himalayas.app), [Working Nomads](https://www.workingnomads.com) and [Arbeitnow](https://www.arbeitnow.com), the public job-board APIs of companies hosted on [Greenhouse](https://www.greenhouse.com), [Ashby](https://www.ashbyhq.com) and [Lever](https://www.lever.co), [Hacker News](https://news.ycombinator.com) via the [Algolia HN API](https://hn.algolia.com/api), and optionally [Adzuna](https://www.adzuna.com). Each listing links back to its original posting.
 Sample jobs in `server/src/data/seedJobs.json` describe fictional companies.
 
 ## License

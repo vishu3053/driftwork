@@ -172,9 +172,17 @@ export default function JobDetails() {
             ))}
           </View>
         </Card>
-        <Text style={[styles.source, { color: t.textMuted }]}>
-          Listing source: {job.source || 'Driftwork'}. Apply on the original posting.
-        </Text>
+        {job.sourceUrl ? (
+          // Sources like Adzuna ask for their name as a visible link on every listing.
+          <Pressable onPress={() => WebBrowser.openBrowserAsync(job.sourceUrl)} accessibilityRole="link" style={styles.sourceLink}>
+            <Text style={[styles.source, { color: t.textMuted }]}>Jobs by</Text>
+            <Text style={{ color: t.text, fontFamily: F[800], fontSize: 16, textDecorationLine: 'underline' }}>{job.source}</Text>
+          </Pressable>
+        ) : (
+          <Text style={[styles.source, { color: t.textMuted }]}>
+            Listing source: {job.source === 'Company site' ? `${job.company}'s careers site` : job.source || 'Driftwork'}. Apply on the original posting.
+          </Text>
+        )}
       </ScrollView>
 
       <View style={[styles.footer, { backgroundColor: t.surface, borderColor: t.border, paddingBottom: insets.bottom + 12 }]}>
@@ -187,7 +195,9 @@ export default function JobDetails() {
         />
         <Button
           icon="open-outline"
-          title={job.source && !job.source.startsWith('Driftwork') ? `Apply on ${job.source}` : 'Apply'}
+          title={
+            job.source === 'Company site' ? `Apply at ${job.company}`.slice(0, 28) : job.source && !job.source.startsWith('Driftwork') ? `Apply on ${job.source}` : 'Apply'
+          }
           onPress={() => WebBrowser.openBrowserAsync(job.url)}
           style={{ flex: 1.6 }}
         />
@@ -371,6 +381,7 @@ const styles = StyleSheet.create({
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   letter: { padding: 12, borderRadius: radius.md },
   source: { fontSize: 12, textAlign: 'center' },
+  sourceLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minWidth: 116, minHeight: 28, alignSelf: 'center' },
   footer: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: 1 },
 });
 

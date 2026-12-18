@@ -42,7 +42,8 @@ async function refreshSource(source) {
         'INSERT OR REPLACE INTO jobs (id, source, data, published_at, fetched_at) VALUES (?, ?, ?, ?, ?)',
       );
       for (const job of jobs) {
-        const full = { ...job, description: job.description.slice(0, 8000), source: source.name };
+        // `job.source` lets a source show a friendlier label (e.g. "Company site") than its status name.
+        const full = { ...job, description: job.description.slice(0, 8000), source: job.source || source.name };
         insert.run(job.id, source.name, JSON.stringify(full), job.publishedAt, now);
       }
       setSourceRow.run(source.name, now, 1, jobs.length, null);
@@ -52,6 +53,31 @@ async function refreshSource(source) {
     setSourceRow.run(source.name, Date.now(), 0, 0, String(err.message).slice(0, 200));
     console.warn(`[jobs] ${source.name} failed: ${err.message}`);
   }
+}
+
+// Tech skills found in a posting become tags, so searching by your stack works across every source
+// (many boards only tag a job with its department). Ambiguous words ("go", "spring") count only in titles.
+const SKILL_PATTERNS = [
+  ['javascript', /\bjavascript\b/i], ['typescript', /\btypescript\b/i], ['react', /\breact(\.js|js)?\b(?!\s*native)/i],
+  ['react native', /\breact native\b/i], ['next.js', /\bnext\.?js\b/i], ['node.js', /\bnode(\.js|js)?\b/i], ['vue', /\bvue(\.js)?\b/i],
+  ['angular', /\bangular\b/i], ['svelte', /\bsvelte\b/i], ['python', /\bpython\b/i], ['django', /\bdjango\b/i], ['fastapi', /\bfastapi\b/i],
+  ['java', /\bjava\b(?!script)/i], ['kotlin', /\bkotlin\b/i], ['swift', /\bswift(ui)?\b/i], ['go', /\bgolang\b/i], ['rust', /\brust\b/i],
+  ['c#', /(^|\s)c#(\s|,|\.|$)/i], ['.net', /\.net\b/i], ['c++', /\bc\+\+/i], ['php', /\bphp\b/i], ['laravel', /\blaravel\b/i],
+  ['ruby', /\bruby\b/i], ['rails', /\brails\b/i], ['elixir', /\belixir\b/i], ['scala', /\bscala\b/i], ['flutter', /\bflutter\b/i],
+  ['sql', /\bsql\b/i], ['postgresql', /\bpostgres(ql)?\b/i], ['mysql', /\bmysql\b/i], ['mongodb', /\bmongo(db)?\b/i], ['redis', /\bredis\b/i],
+  ['graphql', /\bgraphql\b/i], ['aws', /\baws\b/i], ['gcp', /\bgcp\b|google cloud/i], ['azure', /\bazure\b/i], ['docker', /\bdocker\b/i],
+  ['kubernetes', /\bkubernetes\b|\bk8s\b/i], ['terraform', /\bterraform\b/i], ['machine learning', /machine learning/i],
+  ['pytorch', /\bpytorch\b/i], ['tensorflow', /\btensorflow\b/i], ['llms', /\bllms?\b/i], ['spark', /\bapache spark\b|\bpyspark\b/i],
+  ['figma', /\bfigma\b/i], ['tailwind css', /\btailwind\b/i], ['html', /\bhtml5?\b/i], ['css', /\bcss3?\b/i], ['ios', /\bios\b/i], ['android', /\bandroid\b/i],
+];
+const TITLE_ONLY = [['go', /\bgo\b/i], ['spring', /\bspring\b/i]];
+function withSkillTags(job) {
+  const text = `${job.title}\n${String(job.description || '').slice(0, 6000)}`;
+  const found = SKILL_PATTERNS.filter(([, re]) => re.test(text)).map(([tag]) => tag);
+  for (const [tag, re] of TITLE_ONLY) if (re.test(job.title)) found.push(tag);
+  const tags = [...(job.tags || [])];
+  for (const tag of found) if (!tags.includes(tag)) tags.push(tag);
+  return tags.slice(0, 12);
 }
 
 const dedupeKey = (j) =>
@@ -64,6 +90,7 @@ function rebuildMemory() {
   const jobs = [];
   for (const { data } of rows) {
     const job = JSON.parse(data);
+    job.tags = withSkillTags(job);
     const key = dedupeKey(job);
     if (seen.has(key)) continue; // the same job posted on several boards
     seen.add(key);
