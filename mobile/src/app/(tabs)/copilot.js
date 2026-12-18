@@ -44,6 +44,7 @@ export default function Copilot() {
   const tabSpace = useTabBarSpace();
   const requireAccount = useRequireAccount();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [inputHeight, setInputHeight] = useState(44);
   useEffect(() => {
     const show = Keyboard.addListener('keyboardWillShow', () => setKeyboardOpen(true));
     const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardOpen(false));
@@ -167,8 +168,10 @@ export default function Copilot() {
           onChangeText={setInput}
           placeholder="Ask about jobs, skills, salaries…"
           placeholderTextColor={t.textMuted}
-          style={[styles.input, { backgroundColor: t.surfaceAlt, color: t.text }]}
+          style={[styles.input, { backgroundColor: t.surfaceAlt, color: t.text }, Platform.OS === 'web' && { height: inputHeight }]}
           multiline
+          // Web text areas don't grow by themselves: size to the content, between one line and maxHeight.
+          onContentSizeChange={(e) => setInputHeight(Math.min(120, Math.max(44, Math.ceil(e.nativeEvent.contentSize.height))))}
           onSubmitEditing={() => send()}
           blurOnSubmit
         />

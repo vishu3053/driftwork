@@ -122,7 +122,7 @@ export default function JobDetails() {
           </View>
           <Pressable
             onPress={() =>
-              router.push({
+              router.dismissTo({
                 pathname: '/copilot',
                 params: { prompt: `Tell me about the "${job.title}" job at ${job.company} (id ${job.id}). Is it a good fit for me, and what should I do to stand out?` },
               })
@@ -138,7 +138,7 @@ export default function JobDetails() {
               <Text style={{ color: t.textMuted, lineHeight: 20 }}>
                 The AI tools use your skills and resume. Add them to your profile first.
               </Text>
-              <Button title="Complete profile" icon="person" variant="soft" onPress={() => router.push('/profile')} />
+              <Button title="Complete profile" icon="person" variant="soft" onPress={() => router.dismissTo('/profile')} />
             </View>
           )}
           <ErrorBox message={error} onRetry={() => runTool(tool)} />

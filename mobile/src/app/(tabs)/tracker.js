@@ -43,7 +43,7 @@ export default function Tracker() {
         icon="albums-outline"
         title="Your tracker is empty"
         message="Save jobs from Discover, or ask the Copilot to shortlist jobs for you. Then track each application from saved to offer."
-        action={<Button title="Discover jobs" icon="compass" onPress={() => router.push('/')} style={{ marginTop: 8 }} />}
+        action={<Button title="Discover jobs" icon="compass" onPress={() => router.navigate('/')} style={{ marginTop: 8 }} />}
       />
     );
   }

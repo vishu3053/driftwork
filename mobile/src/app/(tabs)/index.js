@@ -83,7 +83,7 @@ export default function Discover() {
   const runMatch = async () => {
     if (!requireAccount()) return;
     if (!profileComplete) {
-      router.push('/profile');
+      router.navigate('/profile');
       return;
     }
     setMatching(true);
