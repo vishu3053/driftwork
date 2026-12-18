@@ -5,7 +5,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { useTabBarSpace } from '../../components/TabBar';
-import { API_URL, ai, fetchSkillSuggestions } from '../../api/client';
+import { ai, fetchSkillSuggestions } from '../../api/client';
 import { pickPdf } from '../../utils/files';
 import { useRequireAccount } from '../../hooks';
 import { Button, Card, Chip, SectionTitle, Tag } from '../../components/ui';
@@ -26,23 +26,6 @@ function detectTimeZone() {
   return `UTC${sign}${h}${m ? `:${String(m).padStart(2, '0')}` : ''}${zone ? ` (${zone})` : ''}`;
 }
 
-const SAMPLE = {
-  name: 'Alex Morgan',
-  headline: 'Computer Science graduate & React Native developer',
-  experienceLevel: 'Junior',
-  skills: ['javascript', 'react', 'react native', 'expo', 'node.js', 'git', 'firebase'],
-  preferredLocation: 'India (open to worldwide remote)',
-  desiredSalary: '$40k – $70k',
-  salaryCurrency: 'USD',
-  timeZone: 'UTC+5:30 India',
-  needsVisaSponsorship: false,
-  resume:
-    'B.Tech in Computer Science (2026).\n' +
-    'Projects: Driftwork – cross-platform remote jobs app (React Native, Expo, Node.js, AI agents); ' +
-    'Campus marketplace web app (React, Firebase) used by 400+ students.\n' +
-    'Internship: Frontend intern at a fintech startup (3 months) – built dashboard components in React, improved page load by 30%.\n' +
-    'Hackathons: Finalist at a national AI hackathon.',
-};
 
 export default function Profile() {
   const t = useTheme();
@@ -54,7 +37,6 @@ export default function Profile() {
   const [skillInput, setSkillInput] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [importing, setImporting] = useState(false);
-  const [server, setServer] = useState({ state: 'checking' });
 
   // Skill suggestions as you type (the last item after a comma).
   useEffect(() => {
@@ -77,13 +59,6 @@ export default function Profile() {
     setPrevProfile(profile);
     setDraft(profile);
   }
-
-  useEffect(() => {
-    fetch(`${API_URL}/api/health`)
-      .then((r) => r.json())
-      .then((d) => setServer({ state: 'online', ...d }))
-      .catch(() => setServer({ state: 'offline' }));
-  }, []);
 
   const update = (key, value) => setDraft((d) => ({ ...d, [key]: value }));
 
@@ -257,31 +232,13 @@ export default function Profile() {
         <Card style={{ gap: 10 }}>
           <SectionTitle icon="document-text-outline">Resume</SectionTitle>
           <Text style={{ color: t.textMuted, fontSize: 13, lineHeight: 18 }}>
-            Paste your resume text, or upload a PDF above. The AI only uses what&apos;s here — it won&apos;t invent experience.
+            Paste your resume text, or upload a PDF above. The AI only uses what&apos;s here and won&apos;t invent experience.
           </Text>
           {field('', 'resume', { multiline: true, placeholder: 'Paste resume text…', textAlignVertical: 'top' })}
         </Card>
 
         <Button icon="checkmark-circle" title="Save profile" onPress={save} />
-        <Button variant="ghost" icon="flask-outline" title="Fill with a sample profile (demo)" onPress={() => setDraft(SAMPLE)} />
 
-        <Card style={{ gap: 8 }}>
-          <SectionTitle icon="server-outline">Server</SectionTitle>
-          <Text style={{ color: t.textMuted, fontSize: 13 }}>{API_URL}</Text>
-          {server.state === 'checking' && <Tag label="Checking…" />}
-          {server.state === 'offline' && (
-            <Text style={{ color: t.danger, fontSize: 13, lineHeight: 18 }}>
-              Offline — AI features need the API server. Run &quot;npm run dev&quot; in the server folder and check EXPO_PUBLIC_API_URL.
-            </Text>
-          )}
-          {server.state === 'online' && (
-            <View style={styles.wrap}>
-              <Tag label="Online" />
-              <Tag label={server.ai?.live ? `AI: ${server.ai.model}` : 'AI offline (free mode)'} />
-              <Tag label={server.liveJobs ? `${server.jobCount} live jobs` : 'Sample jobs'} />
-            </View>
-          )}
-        </Card>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -292,10 +249,12 @@ function Completeness({ completeness, t }) {
   const done = percent === 100;
   return (
     <Card style={{ gap: 10 }}>
-      <View style={styles.labelRow}>
-        <SectionTitle icon={done ? 'checkmark-circle' : 'speedometer-outline'}>Profile strength</SectionTitle>
-        <Text style={[styles.percent, { color: t.text }]}>{percent}%</Text>
-      </View>
+      <SectionTitle
+        icon={done ? 'checkmark-circle' : 'speedometer-outline'}
+        right={<Text style={[styles.percent, { color: done ? t.success : t.text }]}>{percent}%</Text>}
+      >
+        Profile strength
+      </SectionTitle>
       <View style={[styles.track, { backgroundColor: t.surfaceAlt }]} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: percent }}>
         <View style={[styles.fill, { width: `${percent}%`, backgroundColor: done ? t.success : t.highlight }]} />
       </View>
