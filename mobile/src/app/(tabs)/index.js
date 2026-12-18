@@ -9,10 +9,13 @@ import { ai, fetchJobs, getCategoriesFrom } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import JobCard from '../../components/JobCard';
 import { Button, Chip, EmptyState, ErrorBox } from '../../components/ui';
+import { AnimatedNumber, JobCardSkeleton, toast } from '../../components/motion';
+import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { brand, radius, useTheme } from '../../theme';
 import { JOB_TYPES } from '../../utils/format';
 
 const SALARY_OPTIONS = [0, 50000, 80000, 100000, 130000];
+const SKELETONS = [{ id: 'sk-1' }, { id: 'sk-2' }, { id: 'sk-3' }, { id: 'sk-4' }];
 
 export default function Discover() {
   const t = useTheme();
@@ -73,6 +76,11 @@ export default function Discover() {
       const result = await ai.match(profile, target.map((j) => j.id));
       addMatches(result);
       setSortByMatch(true);
+      const best = [...result].sort((a, b) => b.score - a.score)[0];
+      const bestJob = target.find((j) => j.id === best?.jobId);
+      toast.success(`Scored ${result.length} jobs`, {
+        description: bestJob ? `Top match: ${bestJob.title} (${best.score}%)` : undefined,
+      });
     } catch (err) {
       setMatchError(err.message);
     } finally {
@@ -129,7 +137,11 @@ export default function Discover() {
       </ScrollView>
 
       {showFilters && (
-        <View style={[styles.filters, { backgroundColor: t.surface, borderColor: t.border }]}>
+        <Animated.View
+          entering={FadeIn.duration(180)}
+          exiting={FadeOut.duration(140)}
+          style={[styles.filters, { backgroundColor: t.surface, borderColor: t.border }]}
+        >
           <Text style={[styles.filterLabel, { color: t.textMuted }]}>Job type</Text>
           <View style={styles.wrap}>
             <Chip label="Any" active={!jobType} onPress={() => setJobType('')} />
@@ -145,10 +157,10 @@ export default function Discover() {
               <Chip key={s} label={s ? `$${s / 1000}k+` : 'Any'} active={minSalary === s} onPress={() => setMinSalary(s)} />
             ))}
           </View>
-        </View>
+        </Animated.View>
       )}
 
-      <View style={[styles.aiCard, { backgroundColor: t.surface, borderColor: t.border }]}>
+      <Animated.View layout={LinearTransition} style={[styles.aiCard, { backgroundColor: t.surface, borderColor: t.border }]}>
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={[styles.aiTitle, { color: t.text }]}>
             <Ionicons name="sparkles" size={15} color={t.accent} /> AI Match Agent
@@ -170,7 +182,7 @@ export default function Discover() {
           onPress={runMatch}
           disabled={!jobs.length}
         />
-      </View>
+      </Animated.View>
       {scoredCount > 0 && (
         <View style={styles.sortRow}>
           <Chip label="Newest" icon="time-outline" active={!sortByMatch} onPress={() => setSortByMatch(false)} />
@@ -181,10 +193,19 @@ export default function Discover() {
         <ErrorBox message={matchError} onRetry={runMatch} />
       </View>
 
-      <Text style={[styles.count, { color: t.textMuted }]}>
-        {loading ? 'Loading jobs…' : `${jobs.length} remote job${jobs.length === 1 ? '' : 's'}`}
-        {source ? `  ·  via ${source}` : ''}
-      </Text>
+      <View style={styles.countRow}>
+        {loading ? (
+          <Text style={[styles.count, { color: t.textMuted }]}>Loading jobs…</Text>
+        ) : (
+          <>
+            <AnimatedNumber value={jobs.length} size={13} weight="700" color={t.textMuted} />
+            <Text style={[styles.count, { color: t.textMuted }]}>
+              {` remote job${jobs.length === 1 ? '' : 's'}`}
+              {source ? `  ·  via ${source}` : ''}
+            </Text>
+          </>
+        )}
+      </View>
       {offline && (
         <Text style={[styles.offline, { color: t.warning }]}>
           Server not reachable — showing offline sample jobs. Start the API server for live jobs and AI.
@@ -196,14 +217,18 @@ export default function Discover() {
   return (
     <FlatList
       style={{ backgroundColor: t.background }}
-      data={loading ? [] : visibleJobs}
+      data={loading ? SKELETONS : visibleJobs}
       keyExtractor={(item) => item.id}
       ListHeaderComponent={header}
       contentContainerStyle={{ paddingBottom: 32 }}
       ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
-      renderItem={({ item }) => (
+      renderItem={({ item, index }) => (
         <View style={{ paddingHorizontal: 16 }}>
-          <JobCard job={item} saved={isSaved(item.id)} onToggleSave={toggleSave} match={matches[item.id]} />
+          {loading ? (
+            <JobCardSkeleton />
+          ) : (
+            <JobCard job={item} index={index} saved={isSaved(item.id)} onToggleSave={toggleSave} match={matches[item.id]} />
+          )}
         </View>
       )}
       ListEmptyComponent={
@@ -239,6 +264,7 @@ const styles = StyleSheet.create({
   aiTitle: { fontSize: 15, fontWeight: '800' },
   aiSub: { fontSize: 12.5, lineHeight: 17 },
   sortRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginBottom: 12 },
-  count: { paddingHorizontal: 16, marginTop: 4, marginBottom: 10, fontSize: 13, fontWeight: '600' },
+  countRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, marginTop: 4, marginBottom: 10 },
+  count: { fontSize: 13, fontWeight: '600' },
   offline: { paddingHorizontal: 16, marginBottom: 10, fontSize: 12.5, lineHeight: 17 },
 });

@@ -1,60 +1,56 @@
 import { memo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, { LinearTransition } from 'react-native-reanimated';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import * as Haptics from 'expo-haptics';
+import { Pressable } from './rx/atoms/pressable';
+import { BookmarkButton, enterAt } from './motion';
 import { radius, useTheme } from '../theme';
 import { jobTypeLabel, timeAgo } from '../utils/format';
 import { CompanyLogo, MatchBadge, Tag } from './ui';
 
-function JobCard({ job, saved, onToggleSave, match, footer }) {
+const PRESS = { scale: 0.97, useSpring: true, damping: 15, stiffness: 300 };
+
+function JobCard({ job, saved, onToggleSave, match, footer, index = 0, animate = true }) {
   const t = useTheme();
   return (
-    <Pressable
-      onPress={() => router.push(`/job/${encodeURIComponent(job.id)}`)}
-      style={({ pressed }) => [
-        styles.card,
-        { backgroundColor: t.surface, borderColor: t.border, transform: [{ scale: pressed ? 0.985 : 1 }] },
-      ]}
-    >
-      <View style={styles.row}>
-        <CompanyLogo name={job.company} uri={job.companyLogo} />
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.title, { color: t.text }]} numberOfLines={2}>
-            {job.title}
-          </Text>
-          <Text style={[styles.company, { color: t.textMuted }]} numberOfLines={1}>
-            {job.company} · {timeAgo(job.publishedAt)}
-          </Text>
+    <Animated.View entering={animate ? enterAt(index) : undefined} layout={LinearTransition.springify().damping(18)}>
+      <Pressable
+        onPress={() => router.push(`/job/${encodeURIComponent(job.id)}`)}
+        pressAnimation={PRESS}
+        feedback={{ haptic: true, hapticType: 'selection' }}
+        style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}
+        accessibilityRole="button"
+        accessibilityLabel={`${job.title} at ${job.company}`}
+      >
+        <View style={styles.row}>
+          <CompanyLogo name={job.company} uri={job.companyLogo} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.title, { color: t.text }]} numberOfLines={2}>
+              {job.title}
+            </Text>
+            <Text style={[styles.company, { color: t.textMuted }]} numberOfLines={1}>
+              {job.company} · {timeAgo(job.publishedAt)}
+            </Text>
+          </View>
+          {onToggleSave && <BookmarkButton saved={saved} onToggle={onToggleSave} job={job} />}
         </View>
-        {onToggleSave && (
-          <Pressable
-            hitSlop={12}
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => {});
-              onToggleSave(job);
-            }}
-            accessibilityLabel={saved ? 'Remove from saved' : 'Save job'}
-          >
-            <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={22} color={saved ? t.primary : t.textMuted} />
-          </Pressable>
-        )}
-      </View>
 
-      <View style={styles.meta}>
-        <Meta icon="globe-outline" text={job.location} />
-        <Meta icon="briefcase-outline" text={jobTypeLabel(job.jobType)} />
-        {!!job.salary && <Meta icon="cash-outline" text={job.salary} />}
-      </View>
+        <View style={styles.meta}>
+          <Meta icon="globe-outline" text={job.location} />
+          <Meta icon="briefcase-outline" text={jobTypeLabel(job.jobType)} />
+          {!!job.salary && <Meta icon="cash-outline" text={job.salary} />}
+        </View>
 
-      <View style={styles.tags}>
-        {match && <MatchBadge score={match.score} compact />}
-        {job.tags.slice(0, match ? 3 : 4).map((tag) => (
-          <Tag key={tag} label={tag} />
-        ))}
-      </View>
-      {footer}
-    </Pressable>
+        <View style={styles.tags}>
+          {match && <MatchBadge score={match.score} compact />}
+          {job.tags.slice(0, match ? 3 : 4).map((tag) => (
+            <Tag key={tag} label={tag} />
+          ))}
+        </View>
+        {footer}
+      </Pressable>
+    </Animated.View>
   );
 }
 

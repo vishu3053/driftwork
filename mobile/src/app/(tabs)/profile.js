@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { API_URL } from '../../api/client';
 import { Button, Card, Chip, SectionTitle, Tag } from '../../components/ui';
 import { radius, useTheme } from '../../theme';
+import { haptic, toast } from '../../components/motion';
 
 const LEVELS = ['Student', 'Junior', 'Mid-level', 'Senior', 'Lead'];
 
@@ -29,7 +30,6 @@ export default function Profile() {
   const { profile, setProfile, clearMatches } = useApp();
   const [draft, setDraft] = useState(profile);
   const [skillInput, setSkillInput] = useState('');
-  const [savedAt, setSavedAt] = useState(null);
   const [server, setServer] = useState({ state: 'checking' });
 
   useEffect(() => setDraft(profile), [profile]);
@@ -56,7 +56,8 @@ export default function Profile() {
   const save = () => {
     setProfile(draft);
     clearMatches(); // old scores were computed against the old profile
-    setSavedAt(Date.now());
+    haptic.success();
+    toast.success('Profile saved', { description: 'AI features will now use your updated profile.' });
   };
 
   const field = (label, key, props = {}) => (
@@ -127,7 +128,6 @@ export default function Profile() {
         </Card>
 
         <Button variant="ai" icon="checkmark-circle" title="Save profile" onPress={save} />
-        {savedAt && <Text style={{ color: t.success, textAlign: 'center', fontWeight: '600' }}>Profile saved ✓</Text>}
         <Button variant="ghost" icon="flask-outline" title="Fill with a sample profile (demo)" onPress={() => setDraft(SAMPLE)} />
 
         <Card style={{ gap: 8 }}>

@@ -1,0 +1,5 @@
+{
+  "$schema": "https://reacticx.com/schema/component.config.json",
+  "outDir": "src/components/rx",
+  "packageManager": "npm"
+}

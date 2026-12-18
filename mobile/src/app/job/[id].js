@@ -9,7 +9,11 @@ import { ai, fetchJob } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import { Button, Card, CompanyLogo, EmptyState, ErrorBox, MatchBadge, RichText, SectionTitle, Tag } from '../../components/ui';
 import { radius, useTheme } from '../../theme';
-import { jobTypeLabel, scoreColor, timeAgo } from '../../utils/format';
+import { jobTypeLabel, timeAgo } from '../../utils/format';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import { ScoreRing, haptic, toast } from '../../components/motion';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../../components/rx/molecules/accordion';
+import { ShimmerWaveText } from '../../components/rx/base/shimmer-wave-text';
 
 export default function JobDetails() {
   const t = useTheme();
@@ -50,7 +54,10 @@ export default function JobDetails() {
     if (name !== 'fit' && results[name]) return;
     setBusy(name);
     try {
-      if (name === 'fit') addMatches(await ai.match(profile, [job.id]));
+      if (name === 'fit') {
+        addMatches(await ai.match(profile, [job.id]));
+        haptic.success();
+      }
       if (name === 'tailor') {
         const res = await ai.tailor(profile, job.id);
         setResults((r) => ({ ...r, tailor: res }));
@@ -67,8 +74,17 @@ export default function JobDetails() {
   };
 
   const share = (text) => {
-    if (Platform.OS === 'web') navigator.clipboard?.writeText(text);
-    else Share.share({ message: text });
+    if (Platform.OS === 'web') {
+      navigator.clipboard?.writeText(text);
+      toast.success('Cover letter copied');
+    } else Share.share({ message: text });
+  };
+
+  const onToggleSave = () => {
+    haptic.light();
+    toggleSave(job);
+    if (saved) toast('Removed from tracker', { description: job.title });
+    else toast.success('Saved to tracker', { description: `${job.title} · ${job.company}` });
   };
 
   return (
@@ -86,7 +102,11 @@ export default function JobDetails() {
             <Pill icon="briefcase-outline" text={jobTypeLabel(job.jobType)} />
             {!!job.salary && <Pill icon="cash-outline" text={job.salary} />}
           </View>
-          {match && <MatchBadge score={match.score} />}
+          {match && (
+            <Animated.View entering={FadeIn}>
+              <MatchBadge score={match.score} />
+            </Animated.View>
+          )}
         </View>
 
         {/* AI toolbelt */}
@@ -119,17 +139,22 @@ export default function JobDetails() {
             </View>
           )}
           <ErrorBox message={error} onRetry={() => runTool(tool)} />
-          {busy && (
-            <View style={styles.busy}>
-              <ActivityIndicator color={t.accent} />
-              <Text style={{ color: t.textMuted }}>
-                {busy === 'fit' ? 'Analyzing your fit…' : busy === 'tailor' ? 'Tailoring your resume…' : 'Preparing interview questions…'}
-              </Text>
-            </View>
+          {busy && <BusyText text={busy === 'fit' ? 'Analyzing your fit' : busy === 'tailor' ? 'Tailoring your resume' : 'Preparing interview questions'} />}
+          {tool === 'fit' && match && (
+            <Animated.View entering={FadeInDown.springify().damping(18)}>
+              <FitResult match={match} />
+            </Animated.View>
           )}
-          {tool === 'fit' && match && <FitResult match={match} />}
-          {tool === 'tailor' && results.tailor && <TailorResult data={results.tailor} onCopy={share} />}
-          {tool === 'interview' && results.interview && <InterviewResult data={results.interview} />}
+          {tool === 'tailor' && results.tailor && (
+            <Animated.View entering={FadeInDown.springify().damping(18)}>
+              <TailorResult data={results.tailor} onCopy={share} />
+            </Animated.View>
+          )}
+          {tool === 'interview' && results.interview && (
+            <Animated.View entering={FadeInDown.springify().damping(18)}>
+              <InterviewResult data={results.interview} />
+            </Animated.View>
+          )}
         </Card>
 
         <Card>
@@ -151,7 +176,7 @@ export default function JobDetails() {
           variant="outline"
           icon={saved ? 'bookmark' : 'bookmark-outline'}
           title={saved ? 'Saved' : 'Save'}
-          onPress={() => toggleSave(job)}
+          onPress={onToggleSave}
           style={{ flex: 1 }}
         />
         <Button
@@ -190,16 +215,13 @@ function ToolButton({ icon, label, active, onPress }) {
 
 function FitResult({ match }) {
   const t = useTheme();
-  const color = scoreColor(match.score, t);
   return (
     <View style={{ gap: 10 }}>
       <View style={styles.scoreRow}>
-        <Text style={[styles.score, { color }]}>{match.score}</Text>
-        <View style={{ flex: 1 }}>
-          <Text style={{ color: t.text, fontWeight: '800', fontSize: 16, textTransform: 'capitalize' }}>{match.verdict} fit</Text>
-          <View style={[styles.bar, { backgroundColor: t.surfaceAlt }]}>
-            <View style={{ width: `${match.score}%`, backgroundColor: color, height: '100%', borderRadius: 4 }} />
-          </View>
+        <ScoreRing score={match.score} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: t.text, fontWeight: '800', fontSize: 17, textTransform: 'capitalize' }}>{match.verdict} fit</Text>
+          <Text style={{ color: t.textMuted, fontSize: 13 }}>Match score vs. your profile</Text>
         </View>
       </View>
       {match.reasons.map((r, i) => (
@@ -254,31 +276,40 @@ function TailorResult({ data, onCopy }) {
 
 function InterviewResult({ data }) {
   const t = useTheme();
-  const [open, setOpen] = useState(0);
+  const accordionTheme = {
+    backgroundColor: t.surface,
+    borderColor: t.border,
+    headlineColor: t.text,
+    subtitleColor: t.textMuted,
+    iconColor: t.textMuted,
+  };
   return (
     <View style={{ gap: 8 }}>
-      {data.questions.map((q, i) => (
-        <Pressable key={i} onPress={() => setOpen(open === i ? -1 : i)} style={[styles.question, { borderColor: t.border }]}>
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
-            <Text style={{ color: t.accent, fontWeight: '800' }}>Q{i + 1}</Text>
-            <Text style={{ color: t.text, fontWeight: '700', flex: 1, lineHeight: 20 }}>{q.question}</Text>
-            <Ionicons name={open === i ? 'chevron-up' : 'chevron-down'} size={16} color={t.textMuted} />
-          </View>
-          {open === i && (
-            <View style={{ gap: 6, marginTop: 8 }}>
-              <Tag label={q.type} />
-              <Text style={{ color: t.textMuted, lineHeight: 19 }}>
-                <Text style={{ fontWeight: '700' }}>Why they ask: </Text>
-                {q.whyTheyAsk}
-              </Text>
-              <Text style={{ color: t.text, lineHeight: 19 }}>
-                <Text style={{ fontWeight: '700' }}>How to answer: </Text>
-                {q.answerTips}
-              </Text>
-            </View>
-          )}
-        </Pressable>
-      ))}
+      <Accordion type="single" theme={accordionTheme}>
+        {data.questions.map((q, i) => (
+          <AccordionItem key={i} value={`q${i}`} pop>
+            <AccordionTrigger>
+              <View style={{ flexDirection: 'row', gap: 8, flex: 1, paddingRight: 8 }}>
+                <Text style={{ color: t.accent, fontWeight: '800' }}>Q{i + 1}</Text>
+                <Text style={{ color: t.text, fontWeight: '700', flex: 1, lineHeight: 20 }}>{q.question}</Text>
+              </View>
+            </AccordionTrigger>
+            <AccordionContent>
+              <View style={{ gap: 6 }}>
+                <Tag label={q.type} />
+                <Text style={{ color: t.textMuted, lineHeight: 19 }}>
+                  <Text style={{ fontWeight: '700' }}>Why they ask: </Text>
+                  {q.whyTheyAsk}
+                </Text>
+                <Text style={{ color: t.text, lineHeight: 19 }}>
+                  <Text style={{ fontWeight: '700' }}>How to answer: </Text>
+                  {q.answerTips}
+                </Text>
+              </View>
+            </AccordionContent>
+          </AccordionItem>
+        ))}
+      </Accordion>
       <Text style={[styles.subhead, { color: t.textMuted }]}>Questions to ask them</Text>
       <RichText text={data.questionsToAskThem.map((q) => `- ${q}`).join('\n')} size={14} />
       <Text style={[styles.subhead, { color: t.textMuted }]}>Prep checklist</Text>
@@ -297,14 +328,33 @@ const styles = StyleSheet.create({
   tools: { flexDirection: 'row', gap: 8 },
   toolBtn: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 12, paddingHorizontal: 4, borderRadius: radius.md },
   askRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', paddingVertical: 2 },
-  busy: { flexDirection: 'row', gap: 10, alignItems: 'center', paddingVertical: 8 },
   scoreRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  score: { fontSize: 44, fontWeight: '900' },
-  bar: { height: 8, borderRadius: 4, marginTop: 6, overflow: 'hidden' },
   subhead: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 6 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   letter: { padding: 12, borderRadius: radius.md },
-  question: { borderWidth: 1, borderRadius: radius.md, padding: 12 },
   source: { fontSize: 12, textAlign: 'center' },
   footer: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: 1 },
 });
+
+const WAVE_SHIMMER = {
+  duration: 1600,
+  colors: ['transparent', 'rgba(20,184,166,0.35)', 'rgba(20,184,166,0.9)', 'rgba(79,70,229,0.9)', 'rgba(79,70,229,0.35)', 'transparent'],
+};
+const WAVE_FLOAT = { distance: 4, scaleAmount: 0.08 };
+const WAVE_ROUNDS = { delayBetween: 300 };
+
+/** Reacticx shimmer-wave text used while an AI tool is working. */
+function BusyText({ text }) {
+  const t = useTheme();
+  return (
+    <ShimmerWaveText
+      text={`${text}…`}
+      textColor={t.textMuted}
+      textStyle={{ fontSize: 15, fontWeight: '700' }}
+      containerStyle={{ paddingVertical: 6, alignSelf: 'flex-start' }}
+      shimmerConfig={WAVE_SHIMMER}
+      floatConfig={WAVE_FLOAT}
+      roundConfig={WAVE_ROUNDS}
+    />
+  );
+}

@@ -4,6 +4,10 @@ import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'rea
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { brand, radius, useTheme } from '../theme';
+import { Pressable as SpringPressable } from './rx/atoms/pressable';
+
+const BUTTON_PRESS = { scale: 0.96, useSpring: true, damping: 15, stiffness: 320 };
+const CHIP_PRESS = { scale: 0.92, useSpring: true, damping: 14, stiffness: 340 };
 import { colorFor, initials, scoreColor } from '../utils/format';
 
 export function Button({ title, onPress, icon, variant = 'primary', loading, disabled, style, small }) {
@@ -22,15 +26,19 @@ export function Button({ title, onPress, icon, variant = 'primary', loading, dis
     </View>
   );
   return (
-    <Pressable
+    <SpringPressable
       onPress={onPress}
       disabled={disabled || loading}
-      style={({ pressed }) => [
+      pressAnimation={BUTTON_PRESS}
+      feedback={{ haptic: true, hapticType: 'light' }}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      style={[
         styles.btn,
-        { backgroundColor: isGradient ? undefined : bg, opacity: disabled ? 0.5 : pressed ? 0.85 : 1 },
+        { backgroundColor: isGradient ? undefined : bg, opacity: disabled ? 0.5 : 1 },
         variant === 'outline' && { borderWidth: 1.5, borderColor: t.primary },
         style,
-      ]}
+      ].filter(Boolean)}
     >
       {isGradient ? (
         <LinearGradient colors={brand.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.btnGradient}>
@@ -39,23 +47,24 @@ export function Button({ title, onPress, icon, variant = 'primary', loading, dis
       ) : (
         content
       )}
-    </Pressable>
+    </SpringPressable>
   );
 }
 
 export function Chip({ label, active, onPress, icon }) {
   const t = useTheme();
   return (
-    <Pressable
+    <SpringPressable
       onPress={onPress}
-      style={[
-        styles.chip,
-        { backgroundColor: active ? t.primary : t.surface, borderColor: active ? t.primary : t.border },
-      ]}
+      pressAnimation={CHIP_PRESS}
+      feedback={{ haptic: true, hapticType: 'selection' }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={[styles.chip, { backgroundColor: active ? t.primary : t.surface, borderColor: active ? t.primary : t.border }]}
     >
       {icon && <Ionicons name={icon} size={14} color={active ? '#fff' : t.textMuted} />}
       <Text style={[styles.chipText, { color: active ? '#fff' : t.text }]}>{label}</Text>
-    </Pressable>
+    </SpringPressable>
   );
 }
 

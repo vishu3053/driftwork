@@ -63,6 +63,7 @@ The single-shot features (`server/src/ai/features.js`) use **structured outputs*
 ## Tech stack
 
 - **Mobile:** React Native 0.88, Expo SDK 58, Expo Router (file-based routing), JavaScript, AsyncStorage, expo-linear-gradient, expo-haptics, expo-web-browser
+- **UI & motion:** React Native Reanimated 4 (spring layout and entrance animations), Gesture Handler, react-native-svg, and [Reacticx](https://www.reacticx.com) components (spring press, toasts, skeleton shimmer, rolling numbers, progress ring, accordion, shimmer text). They were converted to JavaScript and live in `mobile/src/components/rx`.
 - **Backend:** Node.js 22+, Express, `@anthropic-ai/sdk`
 - **AI:** Claude (`claude-opus-5-5` by default) with tool use, structured outputs and server-side refusal fallbacks
 - **Data:** [Remotive](https://remotive.com) public remote-jobs API (cached for 6 hours, attributed and linked back as its terms require), plus bundled sample data for offline demos

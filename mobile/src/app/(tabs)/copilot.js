@@ -2,7 +2,7 @@
 // agent's steps (which tools it called and what it found), the jobs it
 // recommends, and any actions it took (like saving jobs to your tracker).
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Stack, useLocalSearchParams, router } from 'expo-router';
 import { useBottomTabBarHeight } from 'expo-router/tabs';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -12,6 +12,17 @@ import { useApp } from '../../context/AppContext';
 import JobCard from '../../components/JobCard';
 import { ErrorBox, RichText } from '../../components/ui';
 import { brand, radius, useTheme } from '../../theme';
+import Animated, { FadeIn, FadeInDown, FadeInUp } from 'react-native-reanimated';
+import { ShimmerWaveText } from '../../components/rx/base/shimmer-wave-text';
+import { Pressable as SpringPressable } from '../../components/rx/atoms/pressable';
+import { haptic, toast } from '../../components/motion';
+
+const WAVE_SHIMMER = {
+  duration: 1600,
+  colors: ['transparent', 'rgba(20,184,166,0.35)', 'rgba(20,184,166,0.9)', 'rgba(79,70,229,0.9)', 'rgba(79,70,229,0.35)', 'transparent'],
+};
+const WAVE_FLOAT = { distance: 4, scaleAmount: 0.08 };
+const WAVE_ROUNDS = { delayBetween: 300 };
 
 const SUGGESTIONS = [
   'Find 3 remote jobs that fit my profile and save the best one',
@@ -62,9 +73,13 @@ export default function Copilot() {
       for (const action of res.actions || []) {
         if (action.type === 'save_job') {
           const job = res.jobs.find((j) => j.id === action.jobId);
-          if (job) saveJob(job, action.note);
+          if (job) {
+            saveJob(job, action.note);
+            toast.success('Copilot saved a job', { description: `${job.title} · ${job.company}` });
+          }
         }
       }
+      haptic.success();
       setChat([
         ...next,
         { id: `${Date.now()}-a`, role: 'assistant', content: res.reply, steps: res.steps, jobs: res.jobs, actions: res.actions },
@@ -106,9 +121,9 @@ export default function Copilot() {
         ListEmptyComponent={<Welcome onPick={send} />}
         renderItem={({ item }) =>
           item.role === 'user' ? (
-            <View style={[styles.userBubble, { backgroundColor: t.primary }]}>
+            <Animated.View entering={FadeInUp.springify().damping(18)} style={[styles.userBubble, { backgroundColor: t.primary }]}>
               <Text style={styles.userText}>{item.content}</Text>
-            </View>
+            </Animated.View>
           ) : (
             <AssistantMessage message={item} isSaved={isSaved} toggleSave={toggleSave} />
           )
@@ -116,10 +131,17 @@ export default function Copilot() {
         ListFooterComponent={
           <View style={{ gap: 10, marginTop: chat.length ? 4 : 0 }}>
             {thinking && (
-              <View style={[styles.thinking, { backgroundColor: t.surface, borderColor: t.border }]}>
-                <ActivityIndicator color={t.accent} size="small" />
-                <Text style={{ color: t.textMuted }}>Copilot is researching jobs and market data…</Text>
-              </View>
+              <Animated.View entering={FadeIn} style={[styles.thinking, { backgroundColor: t.surface, borderColor: t.border }]}>
+                <Ionicons name="sparkles" size={16} color={t.accent} />
+                <ShimmerWaveText
+                  text="Researching jobs and market data…"
+                  textColor={t.textMuted}
+                  textStyle={{ fontSize: 14, fontWeight: '600' }}
+                  shimmerConfig={WAVE_SHIMMER}
+                  floatConfig={WAVE_FLOAT}
+                  roundConfig={WAVE_ROUNDS}
+                />
+              </Animated.View>
             )}
             <ErrorBox message={error} />
           </View>
@@ -136,11 +158,17 @@ export default function Copilot() {
           onSubmitEditing={() => send()}
           blurOnSubmit
         />
-        <Pressable onPress={() => send()} disabled={!input.trim() || thinking} style={{ opacity: !input.trim() || thinking ? 0.4 : 1 }}>
+        <SpringPressable
+          onPress={() => send()}
+          disabled={!input.trim() || thinking}
+          pressAnimation={{ scale: 0.85, useSpring: true }}
+          style={{ opacity: !input.trim() || thinking ? 0.4 : 1 }}
+          accessibilityLabel="Send"
+        >
           <LinearGradient colors={brand.gradient} style={styles.sendBtn}>
             <Ionicons name="arrow-up" size={20} color="#fff" />
           </LinearGradient>
-        </Pressable>
+        </SpringPressable>
       </View>
     </KeyboardAvoidingView>
   );
@@ -150,19 +178,28 @@ function Welcome({ onPick }) {
   const t = useTheme();
   return (
     <View style={styles.welcome}>
-      <LinearGradient colors={brand.gradient} style={styles.welcomeIcon}>
-        <Ionicons name="sparkles" size={30} color="#fff" />
-      </LinearGradient>
+      <Animated.View entering={FadeInDown.springify().damping(14)}>
+        <LinearGradient colors={brand.gradient} style={styles.welcomeIcon}>
+          <Ionicons name="sparkles" size={30} color="#fff" />
+        </LinearGradient>
+      </Animated.View>
       <Text style={[styles.welcomeTitle, { color: t.text }]}>Your AI career agent</Text>
       <Text style={[styles.welcomeSub, { color: t.textMuted }]}>
         Copilot searches the live job board, reads postings, analyzes the market and can save jobs to your tracker — all grounded in real listings.
       </Text>
       <View style={{ gap: 8, width: '100%', marginTop: 8 }}>
-        {SUGGESTIONS.map((s) => (
-          <Pressable key={s} onPress={() => onPick(s)} style={[styles.suggestion, { backgroundColor: t.surface, borderColor: t.border }]}>
-            <Ionicons name="flash-outline" size={16} color={t.accent} />
-            <Text style={{ color: t.text, flex: 1, fontSize: 14 }}>{s}</Text>
-          </Pressable>
+        {SUGGESTIONS.map((s, i) => (
+          <Animated.View key={s} entering={FadeInDown.delay(120 + i * 70).springify().damping(18)}>
+            <SpringPressable
+              onPress={() => onPick(s)}
+              pressAnimation={{ scale: 0.97, useSpring: true }}
+              feedback={{ haptic: true, hapticType: 'selection' }}
+              style={[styles.suggestion, { backgroundColor: t.surface, borderColor: t.border }]}
+            >
+              <Ionicons name="flash-outline" size={16} color={t.accent} />
+              <Text style={{ color: t.text, flex: 1, fontSize: 14 }}>{s}</Text>
+            </SpringPressable>
+          </Animated.View>
         ))}
       </View>
     </View>
@@ -174,7 +211,7 @@ function AssistantMessage({ message, isSaved, toggleSave }) {
   const [showSteps, setShowSteps] = useState(false);
   const steps = message.steps || [];
   return (
-    <View style={{ gap: 10 }}>
+    <Animated.View entering={FadeInDown.springify().damping(18)} style={{ gap: 10 }}>
       {steps.length > 0 && (
         <Pressable onPress={() => setShowSteps((s) => !s)} style={[styles.steps, { backgroundColor: t.accentSoft }]}>
           <View style={styles.stepsHeader}>
@@ -204,10 +241,10 @@ function AssistantMessage({ message, isSaved, toggleSave }) {
           <Text style={{ color: t.text, fontSize: 13 }}>Saved to your tracker</Text>
         </View>
       ))}
-      {(message.jobs || []).map((job) => (
-        <JobCard key={job.id} job={job} saved={isSaved(job.id)} onToggleSave={toggleSave} />
+      {(message.jobs || []).map((job, i) => (
+        <JobCard key={job.id} job={job} index={i + 1} saved={isSaved(job.id)} onToggleSave={toggleSave} />
       ))}
-    </View>
+    </Animated.View>
   );
 }
 

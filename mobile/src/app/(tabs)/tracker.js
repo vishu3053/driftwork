@@ -6,6 +6,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { STATUSES, useApp } from '../../context/AppContext';
 import JobCard from '../../components/JobCard';
 import { Button, Chip, EmptyState } from '../../components/ui';
+import { AnimatedNumber, haptic, toast } from '../../components/motion';
+import Animated, { FadeOut } from 'react-native-reanimated';
 import { radius, useTheme } from '../../theme';
 
 export default function Tracker() {
@@ -13,10 +15,7 @@ export default function Tracker() {
   const { tracker, setStatus, removeJob, matches } = useApp();
   const [filter, setFilter] = useState('all');
 
-  const entries = useMemo(
-    () => Object.values(tracker).sort((a, b) => b.updatedAt - a.updatedAt),
-    [tracker],
-  );
+  const entries = useMemo(() => Object.values(tracker).sort((a, b) => b.updatedAt - a.updatedAt), [tracker]);
   const counts = useMemo(() => {
     const c = {};
     for (const e of entries) c[e.status] = (c[e.status] || 0) + 1;
@@ -25,7 +24,10 @@ export default function Tracker() {
   const visible = filter === 'all' ? entries : entries.filter((e) => e.status === filter);
 
   const confirmRemove = (entry) => {
-    const doRemove = () => removeJob(entry.job.id);
+    const doRemove = () => {
+      removeJob(entry.job.id);
+      toast('Removed from tracker', { description: entry.job.title });
+    };
     if (Platform.OS === 'web') return doRemove();
     Alert.alert('Remove job?', `Remove "${entry.job.title}" from your tracker?`, [
       { text: 'Cancel', style: 'cancel' },
@@ -55,7 +57,7 @@ export default function Tracker() {
             {STATUSES.slice(0, 4).map((s) => (
               <View key={s.key} style={[styles.stat, { backgroundColor: t.surface, borderColor: t.border }]}>
                 <Ionicons name={s.icon} size={18} color={t.primary} />
-                <Text style={[styles.statNum, { color: t.text }]}>{counts[s.key] || 0}</Text>
+                <AnimatedNumber value={counts[s.key] || 0} size={20} />
                 <Text style={[styles.statLabel, { color: t.textMuted }]}>{s.label}</Text>
               </View>
             ))}
@@ -63,45 +65,59 @@ export default function Tracker() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
             <Chip label={`All (${entries.length})`} active={filter === 'all'} onPress={() => setFilter('all')} />
             {STATUSES.map((s) => (
-              <Chip key={s.key} label={`${s.label} (${counts[s.key] || 0})`} active={filter === s.key} onPress={() => setFilter(s.key)} />
+              <Chip
+                key={s.key}
+                label={`${s.label} (${counts[s.key] || 0})`}
+                active={filter === s.key}
+                onPress={() => setFilter(s.key)}
+              />
             ))}
           </ScrollView>
         </View>
       }
       ListEmptyComponent={<EmptyState icon="filter-outline" title="Nothing here yet" message="No jobs with this status." />}
-      renderItem={({ item }) => (
-        <JobCard
-          job={item.job}
-          match={matches[item.job.id]}
-          footer={
-            <View style={{ gap: 10 }}>
-              {!!item.note && (
-                <View style={[styles.note, { backgroundColor: t.accentSoft }]}>
-                  <Ionicons name="sparkles" size={13} color={t.accent} />
-                  <Text style={{ color: t.text, fontSize: 13, flex: 1, lineHeight: 18 }}>{item.note}</Text>
+      renderItem={({ item, index }) => (
+        <Animated.View exiting={FadeOut.duration(200)}>
+          <JobCard
+            index={index}
+            job={item.job}
+            match={matches[item.job.id]}
+            footer={
+              <View style={{ gap: 10 }}>
+                {!!item.note && (
+                  <View style={[styles.note, { backgroundColor: t.accentSoft }]}>
+                    <Ionicons name="sparkles" size={13} color={t.accent} />
+                    <Text style={{ color: t.text, fontSize: 13, flex: 1, lineHeight: 18 }}>{item.note}</Text>
+                  </View>
+                )}
+                <View style={[styles.divider, { backgroundColor: t.border }]} />
+                <View style={styles.statusRow}>
+                  {STATUSES.map((s) => {
+                    const active = item.status === s.key;
+                    return (
+                      <Pressable
+                        key={s.key}
+                        onPress={() => {
+                          if (item.status === s.key) return;
+                          haptic.light();
+                          setStatus(item.job.id, s.key);
+                          if (s.key === 'offer')
+                            toast.success('Congratulations! 🎉', { description: `Offer from ${item.job.company}` });
+                        }}
+                        style={[styles.statusBtn, { backgroundColor: active ? t.primary : t.surfaceAlt }]}
+                      >
+                        <Text style={{ color: active ? '#fff' : t.textMuted, fontSize: 11.5, fontWeight: '700' }}>{s.label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                  <Pressable onPress={() => confirmRemove(item)} hitSlop={8} style={{ marginLeft: 'auto' }}>
+                    <Ionicons name="trash-outline" size={18} color={t.textMuted} />
+                  </Pressable>
                 </View>
-              )}
-              <View style={[styles.divider, { backgroundColor: t.border }]} />
-              <View style={styles.statusRow}>
-                {STATUSES.map((s) => {
-                  const active = item.status === s.key;
-                  return (
-                    <Pressable
-                      key={s.key}
-                      onPress={() => setStatus(item.job.id, s.key)}
-                      style={[styles.statusBtn, { backgroundColor: active ? t.primary : t.surfaceAlt }]}
-                    >
-                      <Text style={{ color: active ? '#fff' : t.textMuted, fontSize: 11.5, fontWeight: '700' }}>{s.label}</Text>
-                    </Pressable>
-                  );
-                })}
-                <Pressable onPress={() => confirmRemove(item)} hitSlop={8} style={{ marginLeft: 'auto' }}>
-                  <Ionicons name="trash-outline" size={18} color={t.textMuted} />
-                </Pressable>
               </View>
-            </View>
-          }
-        />
+            }
+          />
+        </Animated.View>
       )}
     />
   );
