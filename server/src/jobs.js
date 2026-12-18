@@ -73,6 +73,10 @@ function rebuildMemory() {
   memory = jobs.length ? { jobs, live: true, sources } : { jobs: seedJobs, live: false, sources };
 }
 
+const refreshListeners = [];
+/** Runs fn after each refresh that fetched new data (used for job alerts). */
+export const onJobsRefreshed = (fn) => refreshListeners.push(fn);
+
 /** Refreshes any sources that are due (in parallel), then rebuilds the in-memory index. */
 export function refreshJobs({ force = false } = {}) {
   if (!USE_LIVE) {
@@ -85,6 +89,7 @@ export function refreshJobs({ force = false } = {}) {
   refreshing = Promise.all(due.map(refreshSource))
     .then(() => {
       rebuildMemory();
+      for (const fn of refreshListeners) Promise.resolve().then(fn).catch((err) => console.warn('[jobs] listener:', err.message));
       return memory;
     })
     .finally(() => {
@@ -113,8 +118,9 @@ export async function getJobById(id) {
 }
 
 /**
- * @param {{query?: string, category?: string, jobType?: string, location?: string,
- *          minSalary?: number, source?: string, limit?: number}} filters
+ * @param {{query?: string, category?: string, jobType?: string, location?: string, company?: string,
+ *          minSalary?: number, source?: string, sort?: 'relevance'|'date'|'salary', since?: string,
+ *          excludeIds?: Set<string>, limit?: number}} filters
  */
 export async function searchJobs(filters = {}) {
   const { jobs } = await getAllJobs();
@@ -124,6 +130,9 @@ export async function searchJobs(filters = {}) {
     if (filters.category && job.category !== filters.category) return false;
     if (filters.jobType && job.jobType !== filters.jobType) return false;
     if (filters.source && job.source !== filters.source) return false;
+    if (filters.company && job.company.toLowerCase() !== filters.company.toLowerCase()) return false;
+    if (filters.excludeIds?.has(job.id)) return false;
+    if (filters.since && job.publishedAt < filters.since) return false;
     if (filters.location) {
       const loc = job.location.toLowerCase();
       const wanted = filters.location.toLowerCase();
@@ -135,7 +144,12 @@ export async function searchJobs(filters = {}) {
     return terms.every((t) => hay.includes(t));
   });
 
-  results.sort((a, b) => {
+  if (filters.sort === 'date') {
+    results.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  } else if (filters.sort === 'salary') {
+    // Highest pay first; jobs without a salary go last, newest first.
+    results.sort((a, b) => (b.salaryMax || b.salaryMin || 0) - (a.salaryMax || a.salaryMin || 0) || b.publishedAt.localeCompare(a.publishedAt));
+  } else results.sort((a, b) => {
     const at = terms.some((t) => a.title.toLowerCase().includes(t)) ? 1 : 0;
     const bt = terms.some((t) => b.title.toLowerCase().includes(t)) ? 1 : 0;
     if (at !== bt) return bt - at;
@@ -196,4 +210,62 @@ export async function getMarketInsights(query = '') {
       .slice(0, 5)
       .map(([location, count]) => ({ location, count })),
   };
+}
+
+/** All of a company's open roles, with a few facts for its page. */
+export async function getCompany(name) {
+  const jobs = await searchJobs({ company: name, sort: 'date', limit: 200 });
+  if (!jobs.length) return null;
+  const tagCounts = {};
+  for (const job of jobs) for (const t of job.tags) tagCounts[t] = (tagCounts[t] || 0) + 1;
+  return {
+    name: jobs[0].company,
+    logo: jobs.find((j) => j.companyLogo)?.companyLogo || null,
+    openRoles: jobs.length,
+    categories: [...new Set(jobs.map((j) => j.category))],
+    locations: [...new Set(jobs.map((j) => j.location))].slice(0, 6),
+    topSkills: Object.entries(tagCounts).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => t),
+    sources: [...new Set(jobs.map((j) => j.source))],
+    jobs,
+  };
+}
+
+// Common skills, used with job tags for "suggestions as you type".
+const COMMON_SKILLS = [
+  'JavaScript', 'TypeScript', 'React', 'React Native', 'Next.js', 'Node.js', 'Express', 'Vue', 'Angular', 'Svelte',
+  'HTML', 'CSS', 'Tailwind CSS', 'Python', 'Django', 'Flask', 'FastAPI', 'Java', 'Spring', 'Kotlin', 'Swift', 'SwiftUI',
+  'Go', 'Rust', 'C#', '.NET', 'C++', 'PHP', 'Laravel', 'Ruby', 'Ruby on Rails', 'Elixir', 'Scala', 'Flutter', 'Dart',
+  'SQL', 'PostgreSQL', 'MySQL', 'MongoDB', 'Redis', 'GraphQL', 'REST APIs', 'AWS', 'GCP', 'Azure', 'Docker', 'Kubernetes',
+  'Terraform', 'CI/CD', 'Linux', 'Git', 'Machine Learning', 'Deep Learning', 'PyTorch', 'TensorFlow', 'LLMs', 'Data Analysis',
+  'Pandas', 'Spark', 'Airflow', 'dbt', 'Tableau', 'Power BI', 'Excel', 'Figma', 'UI Design', 'UX Research', 'Product Management',
+  'Agile', 'Scrum', 'Jira', 'SEO', 'Content Writing', 'Copywriting', 'Social Media', 'Marketing', 'Sales', 'Customer Support',
+  'Project Management', 'Communication', 'Leadership', 'Testing', 'Jest', 'Cypress', 'Playwright', 'Security', 'Blockchain',
+];
+
+/** Skill suggestions for a prefix: common skills plus tags that appear on live jobs, most frequent first. */
+export async function suggestSkills(prefix = '', limit = 8) {
+  const q = prefix.trim().toLowerCase();
+  if (!q) return [];
+  const { jobs } = await getAllJobs();
+  const counts = new Map();
+  for (const job of jobs) {
+    for (const tag of job.tags) {
+      const key = tag.toLowerCase();
+      const cur = counts.get(key) || { label: tag, count: 0 };
+      cur.count++;
+      counts.set(key, cur);
+    }
+  }
+  for (const skill of COMMON_SKILLS) {
+    const key = skill.toLowerCase();
+    const cur = counts.get(key) || { label: skill, count: 0 };
+    cur.label = skill; // prefer the nicely cased name
+    cur.count += 5;
+    counts.set(key, cur);
+  }
+  return [...counts.entries()]
+    .filter(([key]) => key.startsWith(q) || key.split(/[\s./-]+/).some((w) => w.startsWith(q)))
+    .sort((a, b) => Number(b[0].startsWith(q)) - Number(a[0].startsWith(q)) || b[1].count - a[1].count)
+    .slice(0, limit)
+    .map(([, v]) => v.label);
 }

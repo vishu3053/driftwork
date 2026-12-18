@@ -21,7 +21,8 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
-  const [flags, setFlags] = useState({ onboarded: false, guest: false });
+  // appLock: ask for Face ID / fingerprint when the app opens (signed-in users).
+  const [flags, setFlags] = useState({ onboarded: false, guest: false, appLock: false });
 
   const saveFlags = useCallback((next) => {
     setFlags((f) => {
@@ -71,6 +72,13 @@ export function AuthProvider({ children }) {
     [saveFlags],
   );
 
+  // Keep the stored copy of the user current (e.g. after verifying or changing the email).
+  const updateUser = useCallback(async (u) => {
+    setUser(u);
+    const raw = await secure.get(SESSION_KEY).catch(() => null);
+    if (raw) await secure.set(SESSION_KEY, JSON.stringify({ ...JSON.parse(raw), user: u })).catch(() => {});
+  }, []);
+
   const value = useMemo(
     () => ({
       loading,
@@ -86,17 +94,26 @@ export function AuthProvider({ children }) {
       signup: async (name, email, password) => startSession(await auth.signup(name, email, password)),
       requestPasswordReset: (email) => auth.forgotPassword(email),
       resetPassword: async (email, code, password) => startSession(await auth.resetPassword(email, code, password)),
+      socialSignIn: async (provider, idToken, name) => startSession(await auth.social(provider, idToken, name)),
+      resendVerification: () => auth.resendVerification(),
+      verifyEmail: async (code) => updateUser(await auth.verifyEmail(code)),
+      // A password change signs out other devices and gives this one a fresh session.
+      changePassword: async (current, next) => startSession(await auth.changePassword(current, next)),
+      requestEmailChange: (newEmail, password) => auth.requestEmailChange(newEmail, password),
+      confirmEmailChange: async (code) => updateUser(await auth.confirmEmailChange(code)),
+      appLock: Boolean(flags.appLock && user),
+      setAppLock: (on) => saveFlags({ appLock: on }),
       logout: async () => {
         await clearSession();
-        saveFlags({ guest: false });
+        saveFlags({ guest: false, appLock: false });
       },
       deleteAccount: async () => {
         await auth.deleteAccount();
         await clearSession();
-        saveFlags({ guest: false });
+        saveFlags({ guest: false, appLock: false });
       },
     }),
-    [loading, user, flags, saveFlags, startSession, clearSession],
+    [loading, user, flags, saveFlags, startSession, clearSession, updateUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

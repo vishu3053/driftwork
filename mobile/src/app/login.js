@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { router } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
+import SocialSignIn from '../components/SocialSignIn';
 import { AuthScreen, EMAIL_RE } from '../components/AuthForm';
 import { Button, ErrorBox, TextField } from '../components/ui';
 import { haptic, toast } from '../components/motion';
@@ -86,6 +87,7 @@ export default function Login() {
       </Text>
       <ErrorBox message={serverError} />
       <Button title="Log in" icon="log-in-outline" loading={busy} onPress={submit} style={{ marginTop: 6 }} />
+      <SocialSignIn />
     </AuthScreen>
   );
 }

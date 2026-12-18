@@ -27,7 +27,7 @@ const SLIDES = [
   {
     key: 'ai',
     title: 'AI that knows\nyour fit.',
-    body: 'Claude scores each job against your skills, tailors your resume and preps you for the interview.',
+    body: 'AI scores each job against your skills, tailors your resume and preps you for the interview.',
     Visual: MatchVisual,
   },
   {

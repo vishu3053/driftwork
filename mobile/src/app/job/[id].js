@@ -98,7 +98,10 @@ export default function JobDetails() {
           <CompanyLogo name={job.company} uri={job.companyLogo} size={64} />
           <Text style={[styles.title, { color: t.text }]}>{job.title}</Text>
           <Text style={[styles.company, { color: t.textMuted }]}>
-            {job.company} · Posted {timeAgo(job.publishedAt).toLowerCase()}
+            <Text style={{ color: t.text, fontFamily: F[700], textDecorationLine: 'underline' }} onPress={() => router.push(`/company/${encodeURIComponent(job.company)}`)} accessibilityRole="link">
+              {job.company}
+            </Text>{' '}
+            · Posted {timeAgo(job.publishedAt).toLowerCase()}
           </Text>
           <View style={styles.metaRow}>
             <Pill icon="globe-outline" text={job.location} />

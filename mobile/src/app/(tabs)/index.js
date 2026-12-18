@@ -1,14 +1,16 @@
-// Discover: search + filter remote jobs, and let the AI Match Agent rank them.
+// Discover: search, filter and sort remote jobs, save searches for alerts, hide jobs,
+// and let the AI Match Agent rank them.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { ai, fetchJobs, getCategoriesFrom } from '../../api/client';
+import { ai, fetchJobs, getCategoriesFrom, searches } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { useRequireAccount } from '../../hooks';
 import JobCard from '../../components/JobCard';
+import JobActions from '../../components/JobActions';
 import { Button, Chip, EmptyState, ErrorBox } from '../../components/ui';
 import { AnimatedNumber, JobCardSkeleton, toast } from '../../components/motion';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
@@ -21,7 +23,7 @@ const SKELETONS = [{ id: 'sk-1' }, { id: 'sk-2' }, { id: 'sk-3' }, { id: 'sk-4' 
 export default function Discover() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { profile, profileComplete, isSaved, toggleSave, matches, addMatches } = useApp();
+  const { profile, profileComplete, isSaved, toggleSave, matches, addMatches, feedback } = useApp();
   const { user } = useAuth();
   const requireAccount = useRequireAccount();
 
@@ -31,7 +33,13 @@ export default function Discover() {
   const [jobType, setJobType] = useState('');
   const [minSalary, setMinSalary] = useState(0);
   const [showFilters, setShowFilters] = useState(false);
-  const [sortByMatch, setSortByMatch] = useState(false);
+  // 'relevance' (newest, or best keyword hits when searching), 'salary' (server-side), or 'match' (AI scores).
+  const [sort, setSort] = useState('relevance');
+  const sortByMatch = sort === 'match';
+  const serverSort = sort === 'salary' ? 'salary' : 'relevance';
+  const [menuJob, setMenuJob] = useState(null);
+  const [savingSearch, setSavingSearch] = useState(false);
+  const [cachedAt, setCachedAt] = useState(null);
 
   const [jobs, setJobs] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -49,22 +57,23 @@ export default function Discover() {
     (res) => {
       setJobs(res.jobs);
       setOffline(res.offline);
+      setCachedAt(res.cachedAt || null);
       if (!debounced && !category && !jobType && !minSalary) setCategories(getCategoriesFrom(res.jobs));
     },
     [debounced, category, jobType, minSalary],
   );
   const load = useCallback(
-    () => fetchJobs({ q: debounced, category, jobType, minSalary }).then(apply),
-    [debounced, category, jobType, minSalary, apply],
+    () => fetchJobs({ q: debounced, category, jobType, minSalary, sort: serverSort }).then(apply),
+    [debounced, category, jobType, minSalary, serverSort, apply],
   );
 
   // "loading" = the results on screen are for an older query.
-  const queryKey = JSON.stringify([debounced, category, jobType, minSalary]);
+  const queryKey = JSON.stringify([debounced, category, jobType, minSalary, serverSort]);
   const [loadedKey, setLoadedKey] = useState(null);
   const loading = loadedKey !== queryKey;
   useEffect(() => {
     let cancelled = false;
-    fetchJobs({ q: debounced, category, jobType, minSalary }).then((res) => {
+    fetchJobs({ q: debounced, category, jobType, minSalary, sort: serverSort }).then((res) => {
       if (cancelled) return; // a newer query started
       apply(res);
       setLoadedKey(queryKey);
@@ -72,7 +81,27 @@ export default function Discover() {
     return () => {
       cancelled = true;
     };
-  }, [debounced, category, jobType, minSalary, apply, queryKey]);
+  }, [debounced, category, jobType, minSalary, serverSort, apply, queryKey]);
+
+  // Hidden and not-interested jobs stay out of the list.
+  const shownJobs = useMemo(() => jobs.filter((j) => !feedback[j.id]), [jobs, feedback]);
+  const hiddenHere = jobs.length - shownJobs.length;
+  const hasSearch = Boolean(debounced || category || jobType || minSalary);
+  const saveSearch = async () => {
+    if (!requireAccount()) return;
+    setSavingSearch(true);
+    try {
+      const saved = await searches.create({ q: debounced, category, jobType, minSalary });
+      toast.success('Search saved', {
+        description: `We'll let you know about new jobs for ${saved.summary}.`,
+        action: { label: 'View', onPress: () => router.push('/searches') },
+      });
+    } catch (err) {
+      toast.error("Couldn't save the search", { description: err.message });
+    } finally {
+      setSavingSearch(false);
+    }
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -89,16 +118,17 @@ export default function Discover() {
     setMatching(true);
     setMatchError('');
     try {
-      const unscored = jobs.filter((j) => !matches[j.id]).slice(0, 10);
-      const target = unscored.length ? unscored : jobs.slice(0, 10);
+      const unscored = shownJobs.filter((j) => !matches[j.id]).slice(0, 10);
+      const target = unscored.length ? unscored : shownJobs.slice(0, 10);
       const result = await ai.match(profile, target.map((j) => j.id));
       addMatches(result);
-      setSortByMatch(true);
+      setSort('match');
       const best = [...result].sort((a, b) => b.score - a.score)[0];
       const bestJob = target.find((j) => j.id === best?.jobId);
       const top = bestJob ? `Top match: ${bestJob.title} (${best.score}%)` : '';
       if (result[0]?.offline) {
-        toast(`Scored ${result.length} jobs by keywords`, { description: `AI is offline, so these are keyword estimates. ${top}`.trim() });
+        const why = result[0].reason === 'daily_limit' ? "You've used today's AI requests" : 'AI is offline';
+        toast(`Scored ${result.length} jobs by keywords`, { description: `${why}, so these are keyword estimates. ${top}`.trim() });
       } else {
         toast.success(`Scored ${result.length} jobs`, { description: top || undefined });
       }
@@ -110,11 +140,11 @@ export default function Discover() {
   };
 
   const visibleJobs = useMemo(() => {
-    if (!sortByMatch) return jobs;
-    return [...jobs].sort((a, b) => (matches[b.id]?.score ?? -1) - (matches[a.id]?.score ?? -1));
-  }, [jobs, matches, sortByMatch]);
+    if (!sortByMatch) return shownJobs;
+    return [...shownJobs].sort((a, b) => (matches[b.id]?.score ?? -1) - (matches[a.id]?.score ?? -1));
+  }, [shownJobs, matches, sortByMatch]);
 
-  const scoredCount = jobs.filter((j) => matches[j.id]).length;
+  const scoredCount = shownJobs.filter((j) => matches[j.id]).length;
   const activeFilters = [jobType, minSalary].filter(Boolean).length;
 
   const firstName = (user?.name || profile.name || '').split(' ')[0];
@@ -208,7 +238,7 @@ export default function Discover() {
           </View>
           {scoredCount > 0 && (
             <Text style={[styles.aiStat, { color: t.onHighlight }]}>
-              {scoredCount}/{jobs.length} scored
+              {scoredCount}/{shownJobs.length} scored
             </Text>
           )}
         </View>
@@ -217,8 +247,8 @@ export default function Discover() {
         </Text>
         <Text style={[styles.aiSub, { color: t.onHighlight }]}>
           {profileComplete
-            ? 'Claude reads each posting and scores it against your skills, level and goals.'
-            : 'Add your skills and experience in Profile, then let Claude rank every job for you.'}
+            ? 'AI reads each posting and scores it against your skills, level and goals.'
+            : 'Add your skills and experience in Profile, then let AI rank every job for you.'}
         </Text>
         <Button
           variant="primary"
@@ -231,12 +261,11 @@ export default function Discover() {
           textColor={brand.lime}
         />
       </Animated.View>
-      {scoredCount > 0 && (
-        <View style={styles.sortRow}>
-          <Chip label="Newest" icon="time-outline" active={!sortByMatch} onPress={() => setSortByMatch(false)} />
-          <Chip label="Best match" icon="sparkles-outline" active={sortByMatch} onPress={() => setSortByMatch(true)} />
-        </View>
-      )}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sortRow}>
+        <Chip label={debounced ? 'Relevant' : 'Newest'} icon="time-outline" active={sort === 'relevance'} onPress={() => setSort('relevance')} />
+        <Chip label="Highest salary" icon="cash-outline" active={sort === 'salary'} onPress={() => setSort('salary')} />
+        {scoredCount > 0 && <Chip label="Best match" icon="sparkles-outline" active={sortByMatch} onPress={() => setSort('match')} />}
+      </ScrollView>
       <View style={{ paddingHorizontal: 20 }}>
         <ErrorBox message={matchError} onRetry={runMatch} />
       </View>
@@ -246,16 +275,30 @@ export default function Discover() {
           <Text style={[styles.count, { color: t.textMuted }]}>Loading jobs…</Text>
         ) : (
           <>
-            <Text style={[styles.sectionTitle, { color: t.text }]}>{sortByMatch ? 'Best matches' : 'Latest jobs'}</Text>
+            <Text style={[styles.sectionTitle, { color: t.text }]}>
+              {sortByMatch ? 'Best matches' : sort === 'salary' ? 'Top paying' : hasSearch ? 'Results' : 'Latest jobs'}
+            </Text>
             <View style={{ flex: 1 }} />
-            <AnimatedNumber value={jobs.length} size={13} color={t.textMuted} />
-            <Text style={[styles.count, { color: t.textMuted }]}>{offline ? ' sample jobs' : ' open roles'}</Text>
+            <AnimatedNumber value={shownJobs.length} size={13} color={t.textMuted} />
+            <Text style={[styles.count, { color: t.textMuted }]}>{offline && !cachedAt ? ' sample jobs' : ' open roles'}</Text>
           </>
         )}
       </View>
+      {(hasSearch || hiddenHere > 0) && !loading && (
+        <View style={styles.toolsRow}>
+          {hasSearch && (
+            <Chip label={savingSearch ? 'Saving…' : 'Save search & get alerts'} icon="notifications-outline" onPress={saveSearch} />
+          )}
+          {hiddenHere > 0 && (
+            <Chip label={`${hiddenHere} hidden`} icon="eye-off-outline" onPress={() => router.push('/hidden-jobs')} />
+          )}
+        </View>
+      )}
       {offline && (
         <Text style={[styles.offline, { color: t.warning }]}>
-          Server not reachable — showing offline sample jobs. Start the API server for live jobs and AI.
+          {cachedAt
+            ? `You're offline. Showing jobs saved on this device ${timeAgoShort(cachedAt)}. Saved jobs open offline too.`
+            : 'Server not reachable — showing offline sample jobs. Start the API server for live jobs and AI.'}
         </Text>
       )}
     </View>
@@ -274,7 +317,7 @@ export default function Discover() {
           {loading ? (
             <JobCardSkeleton />
           ) : (
-            <JobCard job={item} index={index} saved={isSaved(item.id)} onToggleSave={toggleSave} match={matches[item.id]} />
+            <JobCard job={item} index={index} saved={isSaved(item.id)} onToggleSave={toggleSave} onMore={setMenuJob} match={matches[item.id]} />
           )}
         </View>
       )}
@@ -289,8 +332,16 @@ export default function Discover() {
       }
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.primary} />}
       keyboardShouldPersistTaps="handled"
+      ListFooterComponent={menuJob ? <JobActions job={menuJob} onClose={() => setMenuJob(null)} /> : null}
     />
   );
+}
+
+function timeAgoShort(ms) {
+  const minutes = Math.round((Date.now() - ms) / 60000);
+  if (minutes < 60) return `${Math.max(1, minutes)} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
 }
 
 const styles = StyleSheet.create({
@@ -319,6 +370,7 @@ const styles = StyleSheet.create({
   aiSub: { fontSize: 13.5, lineHeight: 19, opacity: 0.75 },
   aiBtn: { marginTop: 8, alignSelf: 'flex-start' },
   sortRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, marginBottom: 14 },
+  toolsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 20, marginBottom: 12 },
   countRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, marginTop: 4, marginBottom: 12 },
   sectionTitle: { fontSize: 20, fontFamily: F[800], letterSpacing: -0.3 },
   count: { fontSize: 13, fontFamily: F[600] },

@@ -11,11 +11,14 @@
   "type": "module",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
+    "@google/genai": "^3.11.1",
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
+    "jose": "^6.3.1",
     "jsonwebtoken": "^9.0.3",
-    "nodemailer": "^10.6.7"
+    "nodemailer": "^10.6.7",
+    "unpdf": "^3.1.0"
   },
   "engines": {
     "node": ">=22.13"

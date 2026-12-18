@@ -9,7 +9,11 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.driftwork.app"
+      "bundleIdentifier": "com.driftwork.app",
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.driftwork.app",
@@ -22,7 +26,7 @@
     },
     "web": {
       "favicon": "./assets/favicon.png",
-      "name": "Driftwork \u2013 Remote jobs, steered by AI",
+      "name": "Driftwork – Remote jobs, steered by AI",
       "bundler": "metro",
       "output": "single"
     },
@@ -40,7 +44,36 @@
           "resizeMode": "contain",
           "backgroundColor": "#0A0A0B"
         }
-      ]
+      ],
+      "expo-apple-authentication",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Driftwork uses Face ID to unlock the app when you turn on app lock."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#C8F560"
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Driftwork adds your interview dates to your calendar when you ask it to.",
+          "remindersPermission": "Driftwork adds follow-up reminders when you ask it to."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Driftwork uses the microphone for voice questions to the Copilot."
+        }
+      ],
+      "expo-sharing",
+      "expo-document-picker"
     ],
     "backgroundColor": "#0A0A0B"
   }

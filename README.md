@@ -39,14 +39,16 @@ Driftwork helps people find remote jobs that actually fit them, and then helps t
 
 | Feature | What it does |
 |---|---|
-| **Onboarding, accounts & splash** | Animated launch splash, three-slide onboarding, sign up / log in (or continue as a guest), password reset by emailed code, and Settings with theme switcher, job-source status and account deletion. |
-| **Discover** | Live remote job feed from six job boards with search, category chips, job-type and salary filters, pull-to-refresh. Works offline with sample data. |
-| **AI Match Agent** | Scores jobs 0–100 against your profile (skills, seniority, location, salary) with reasons and missing skills, then sorts the feed by best match. |
-| **Career Copilot** (agent) | Chat with a tool-using AI agent that searches the job board, reads postings, pulls market stats and saves jobs to your tracker. The app shows every step the agent took. |
+| **Accounts & security** | Animated splash, onboarding, sign up / log in or guest mode, **Sign in with Google and Apple**, **email verification**, password reset, **change password and email** in Settings, and an optional **Face ID / fingerprint app lock**. |
+| **Discover** | Live remote job feed from six job boards with search, category chips, job-type and salary filters, **sort by newest, salary or match**, pull-to-refresh. **Hide** a job or mark it **Not interested** (fed back into matching). Saved jobs are **cached for offline use**. |
+| **Saved searches & alerts** | Save any search and get a **push notification** when new jobs match it. |
+| **Company pages** | Every open role at a company, one tap from any job. |
+| **AI Match Agent** | Scores jobs 0–100 against your profile (skills, seniority, location, salary, visa needs) with reasons and missing skills, then sorts the feed by best match. |
+| **Career Copilot** (agent) | Chat with a tool-using AI agent. Replies **stream in word by word**; chats are **saved** and you can keep several. It searches jobs, reads postings, pulls market stats, checks your applications, saves jobs, **sets follow-up reminders** and **drafts follow-up emails**. Each reply shows the steps it took and **which listings it drew on**. **Voice input**, and a **daily AI limit** shown in the app. |
 | **Resume Tailor** | Generates a headline, summary, achievement bullets, ATS keywords and a cover letter for a specific job, without inventing experience. |
 | **Interview Coach** | Likely interview questions for a job, why they're asked, answer tips based on your background, questions to ask, and a prep checklist. |
-| **Application Tracker** | Pipeline from Saved → Applied → Interview → Offer / Closed, with counts and notes. |
-| **Profile** | Skills, experience level, location, salary goal and resume text. Synced to your account when signed in. |
+| **Application Tracker** | Pipeline from Saved → Applied → Interview → Offer / Closed. **Follow-up reminders** (set automatically when you apply), **interview dates added to your calendar**, a **notes timeline** per application, **CSV export** and a **weekly progress summary**. |
+| **Profile** | **Upload a resume PDF to fill it in**, skill suggestions as you type, a **profile-strength meter**, and preferences for time zone, salary currency and visa sponsorship. Synced to your account when signed in. |
 | Light / dark / system theme, haptics, deep links (`driftwork://`) | |
 
 ## Architecture
@@ -65,7 +67,7 @@ flowchart LR
     Agent[Copilot agent loop + tools]
   end
   Boards[(Remotive · Remote OK · Jobicy · Himalayas · Working Nomads · Arbeitnow)]
-  Claude[[Claude API]]
+  LLM[[Gemini API (default) or Claude API]]
   UI <--> Store
   UI -- REST --> Auth
   UI -- REST --> Jobs
@@ -74,8 +76,8 @@ flowchart LR
   Jobs --> Boards
   Jobs --> DB
   Auth --> DB
-  Feat --> Claude
-  Agent --> Claude
+  Feat --> LLM
+  Agent --> LLM
   Agent -- tool calls --> Jobs
 ```
 
@@ -87,20 +89,23 @@ flowchart LR
 | Password reset codes | 6 digits, stored hashed in SQLite, valid 15 minutes and 5 tries, emailed over SMTP (printed in the server console during local development). A reset signs out every other session. |
 | Session | A signed JWT (30 days), kept in the device keychain with `expo-secure-store` (web falls back to local storage). |
 | Profile and tracker | Cached on the device (AsyncStorage). When signed in, also stored in SQLite and synced, so they follow the account. Jobs saved as a guest are merged into the account on sign-in. Signing out clears them from the device. |
-| Match scores and Copilot chat | Device only. |
+| Copilot chats, hidden jobs, saved searches | Device, and SQLite when signed in (synced). Match scores stay on the device. |
+| Reminders and app lock | Local notifications on the device; the Face ID / fingerprint check never leaves the phone. |
+| AI usage | One row per user per day in SQLite, for the daily limit. |
 | Job listings | Cached in SQLite per source, so restarts don't re-hit the job boards. |
 
 SQLite keeps the project zero-setup. For production, swap `server/src/db.js` for Postgres (Supabase, Neon) and set `JWT_SECRET`.
 
-**Why a backend?** The Claude API key must never ship inside a mobile app, where anyone could extract it. The server holds the key, runs the agent loop, caches job data, and validates job IDs, so the client can't inject arbitrary prompt text.
+**Why a backend?** The AI provider's API key must never ship inside a mobile app, where anyone could extract it. The server holds the key, runs the agent loop, caches job data, and validates job IDs, so the client can't inject arbitrary prompt text.
 
 ### How the Copilot agent works
-`server/src/ai/agent.js` runs an agent loop on the Claude Messages API:
+`server/src/ai/agent.js` runs a function-calling agent loop. The same loop works on Gemini or Claude: `server/src/ai/llm.js` picks the provider, and each one lives in `server/src/ai/providers/`.
 
-1. It sends the conversation, the user's profile and five tools: `search_jobs`, `list_categories`, `get_job_details`, `get_market_insights` and `save_job`.
-2. Claude decides which tools to call. Independent calls run in parallel, and all of their results go back in one message.
-3. The loop repeats (up to 8 rounds) until Claude answers.
-4. The response includes the reply, a **step trail** (each tool call with a summary), the jobs it mentioned, and **actions** (for example `save_job`), which the app applies to the tracker (and syncs, when signed in).
+1. It sends the conversation, the user's profile and eight tools: `search_jobs`, `list_categories`, `get_job_details`, `get_market_insights`, `save_job`, `get_my_applications`, `add_reminder` and `draft_follow_up_email`.
+2. The model decides which tools to call. Independent calls run in parallel, and all of their results go back in one message.
+3. The loop repeats (up to 8 rounds) until the model answers.
+4. The response includes the reply, a **step trail** (each tool call with a summary), the jobs it mentioned, the **sources** it drew on, and **actions** (save a job, set a reminder, an email draft), which the app applies. Emails are only drafted; the user sends them.
+5. `POST /api/agent/chat/stream` sends the same thing as server-sent events: `step` and `text` events as they happen, then `done`.
 
 The single-shot features (`server/src/ai/features.js`) use **structured outputs** (a strict JSON schema), so results render as native UI (score bars, chips, accordions) instead of raw text.
 
@@ -111,7 +116,7 @@ The single-shot features (`server/src/ai/features.js`) use **structured outputs*
 - **Design:** "Midnight Lime" theme (ink, lime and lavender, inspired by current Dribbble mobile shots), Plus Jakarta Sans, floating pill tab bar
 - **Accounts:** expo-secure-store, expo-splash-screen, expo-font
 - **Backend:** Node.js 22.13+, Express, `@anthropic-ai/sdk`, SQLite (`node:sqlite`), jsonwebtoken, express-rate-limit
-- **AI:** Claude (`claude-haiku-5-5` by default, the cheapest current model; set `CLAUDE_MODEL=claude-opus-5-5` for the strongest) with tool use and structured outputs, plus a free offline mode (below)
+- **AI:** Google Gemini by default (`gemini-3.5-flash-lite`, free tier, via `@google/genai`), or Anthropic Claude (`claude-haiku-5-5`, via `@anthropic-ai/sdk`) with `AI_PROVIDER=claude`. Both use function calling and JSON-schema structured output. A free offline mode covers the case with no credentials (below).
 - **Data:** six free, keyless remote-job APIs (below), refreshed every 3–6 hours, plus bundled sample data for offline demos
 
 ### Job sources
@@ -138,20 +143,30 @@ Project/
 │       ├── app/            # routes (Expo Router)
 │       │   ├── _layout.js
 │       │   ├── (tabs)/     # index (Discover), copilot, tracker, profile
+│       │   ├── account/    # verify email, change password, change email
+│       │   ├── company/    # all open roles at a company
+│       │   ├── searches.js, hidden-jobs.js
 │       │   └── job/[id].js # job details + AI tools
 │       ├── api/client.js   # API calls + offline fallback
-│       ├── components/     # JobCard, UI primitives
+│       ├── components/     # JobCard, UI primitives, AppLock, Notifications, VoiceButton, …
 │       ├── context/        # AppContext (persisted state)
 │       ├── data/           # sample jobs
 │       ├── theme.js
-│       └── utils/
+│       └── utils/          # notifications, calendar, files, tracker CSV
 └── server/                 # Express API + AI agents
     └── src/
         ├── index.js        # routes
+        ├── auth.js         # accounts, email codes; social.js: Google / Apple sign-in
+        ├── alerts.js       # saved searches + push alerts for new matches
         ├── jobs.js         # job fetching, normalizing, search, market stats
         └── ai/
-            ├── claude.js   # SDK wrapper, errors, prompt helpers
+            ├── llm.js      # picks the provider; offline detection
+            ├── providers/  # gemini.js, claude.js
+            ├── prompts.js  # profile/job text (minimal personal data for Gemini)
+            ├── offline.js  # free fallbacks: keyword matching, job-search Copilot
             ├── features.js # match, tailor, interview (structured outputs)
+            ├── resume.js   # resume PDF → profile
+            ├── usage.js    # per-user daily AI limit
             └── agent.js    # Career Copilot agent loop + tools
 ```
 
@@ -163,17 +178,22 @@ Project/
 ```bash
 cd server
 npm install
-cp .env.example .env      # then add your Claude credentials (see below)
+cp .env.example .env      # then add a free Gemini API key (see below)
 npm run dev               # → http://localhost:4000
 ```
 
-**Offline mode (free):** without Claude credentials the server still runs everything else. Job matching falls back to keyword scoring (skills, seniority, location and salary), the Copilot does a plain job search, and the app labels these results as offline. Resume tailoring and interview prep need AI. Settings shows whether AI is on. `GET /api/health` reports it as `ai.live`.
+**Offline mode (free):** without AI credentials the server still runs everything else. Job matching falls back to keyword scoring (skills, seniority, location and salary), the Copilot does a plain job search, and the app labels these results as offline. Resume tailoring and interview prep need AI. Settings shows whether AI is on. `GET /api/health` reports it as `ai.live`.
 
-**Claude credentials** (only needed to turn AI on):
-- Easiest: install Anthropic's CLI (`brew install anthropics/tap/ant`) and run `ant auth login`. This is a browser sign-in to a Claude Console account, and no key is needed.
-- Or: create an API key in the [Claude Console](https://platform.claude.com) and set `ANTHROPIC_API_KEY` in `server/.env`.
+**AI setup** (only needed to turn AI on):
+- **Gemini (default, free tier):** create a key at [Google AI Studio](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY` in `server/.env`. On the free tier Google may use prompts to improve its products and human reviewers may read them, so the server leaves out the user's name and contact details. The free tier also can't be offered to users in the EEA, Switzerland or the UK. With billing enabled, set `GEMINI_PAID_TIER=true`.
+- **Claude (paid credits):** set `AI_PROVIDER=claude`, then run `ant auth login` (install with `brew install anthropics/tap/ant`) or set `ANTHROPIC_API_KEY`.
+- `AI_MODEL` overrides the model for either provider.
 
-**Email (optional):** password reset codes are printed in the server console until you set `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` in `server/.env`. Any SMTP provider works, including free ones (Gmail with an app password, Brevo, Resend).
+**Daily limit:** each user gets `AI_DAILY_LIMIT` AI requests a day (default 40). After that the app switches to the free offline mode until midnight UTC, and the Copilot screen and Settings show what's left.
+
+**Sign in with Google / Apple (optional):** create OAuth client IDs in Google Cloud Console, put them in `GOOGLE_CLIENT_IDS` (server) and `EXPO_PUBLIC_GOOGLE_*_CLIENT_ID` (`mobile/.env`). For Apple, set `APPLE_CLIENT_IDS` to your bundle identifier. The buttons only appear when configured; the server verifies every ID token against Google's or Apple's public keys.
+
+**Email (optional):** verification and password reset codes are printed in the server console until you set `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` in `server/.env`. Any SMTP provider works, including free ones (Gmail with an app password, Brevo, Resend).
 
 ### 2. Start the app
 ```bash
@@ -182,6 +202,8 @@ npm install
 cp .env.example .env      # set EXPO_PUBLIC_API_URL
 npx expo start            # press i (iOS), a (Android), w (web), or scan the QR with Expo Go
 ```
+
+> **Development build for native features.** Expo Go runs most of the app, but Face ID, Sign in with Apple, push notifications, the calendar and voice recording need a development build: `npx expo run:ios` / `npx expo run:android`, or `npx eas-cli build --profile development`. Push alerts also need an EAS project ID (`npx eas-cli init`). On the web, alerts show as in-app toasts, interviews download as `.ics` files and voice input uses the browser's speech recognition.
 
 > **Testing on a real phone?** `localhost` on the phone is the phone itself. Set `EXPO_PUBLIC_API_URL=http://<your-computer's-LAN-IP>:4000` (on macOS: `ipconfig getifaddr en0`) and keep the phone on the same Wi-Fi.
 
@@ -194,24 +216,38 @@ npx expo start            # press i (iOS), a (Android), w (web), or scan the QR 
 | POST | `/api/auth/login` | `{ email, password }` → `{ token, user }` (rate-limited) |
 | POST | `/api/auth/forgot-password` | `{ email }` → emails a 6-digit reset code (same reply whether or not the account exists) |
 | POST | `/api/auth/reset-password` | `{ email, code, password }` → `{ token, user }`; signs out other sessions |
+| POST | `/api/auth/social/:provider` | `google` or `apple`: `{ idToken }` → `{ token, user }` |
 | GET / DELETE | `/api/me` | Current user / delete the account and its data |
+| POST | `/api/me/verify-email`, `/api/me/verify-email/resend` | Verify the email with a 6-digit code |
+| PUT | `/api/me/password` | Change (or first set) the password; signs out other sessions |
+| POST | `/api/me/email`, `/api/me/email/confirm` | Change email: code sent to the new address |
+| GET / PUT / DELETE | `/api/me/feedback[/:jobId]` | Hidden / not-interested jobs |
+| GET / POST / PATCH / DELETE | `/api/me/searches[/:id]` | Saved searches with alerts |
+| POST / DELETE | `/api/me/push-tokens` | Register a device for push alerts |
+| GET / PUT / DELETE | `/api/me/chats[/:id]` | Saved Copilot chats |
+| GET | `/api/me/usage` | AI requests used today and the limit |
 | GET / PUT | `/api/me/profile` | Synced career profile |
 | GET | `/api/me/tracker` | Synced tracker |
 | POST | `/api/me/tracker/merge` | Merge a device's tracker into the account (newest wins) |
 | PUT / DELETE | `/api/me/tracker/:jobId` | Save or update / remove one job |
 | GET | `/api/sources` | Each job source's status, count and last refresh |
-| GET | `/api/jobs?q=&category=&jobType=&location=&minSalary=` | Search jobs |
+| GET | `/api/jobs?q=&category=&jobType=&location=&minSalary=&company=&sort=` | Search jobs (`sort`: `date` or `salary`) |
+| GET | `/api/companies/:name` | A company's open roles |
+| GET | `/api/skills?q=` | Skill suggestions |
 | GET | `/api/jobs/:id` | One job |
 | GET | `/api/categories` | Categories |
 
-AI routes below need a signed-in user (`Authorization: Bearer <token>`) and are rate-limited per user, to protect the Claude budget.
+AI routes below need a signed-in user (`Authorization: Bearer <token>`) and are rate-limited per user, to protect the AI budget.
 
 | Method | Path | Description |
 |---|---|---|
 | POST | `/api/ai/match` | `{ profile, jobIds[] }` → match scores |
 | POST | `/api/ai/tailor` | `{ profile, jobId }` → tailored resume and cover letter |
 | POST | `/api/ai/interview` | `{ profile, jobId }` → interview prep |
-| POST | `/api/agent/chat` | `{ profile, history[] }` → `{ reply, steps, jobs, actions }` |
+| POST | `/api/ai/resume` | `{ base64 }` (PDF) → profile fields from a resume PDF (works offline too) |
+| POST | `/api/ai/transcribe` | `{ base64, mimeType }` (audio) → `{ text }` (voice input on phones) |
+| POST | `/api/agent/chat` | `{ profile, history[] }` → `{ reply, steps, jobs, actions, sources, usage }` |
+| POST | `/api/agent/chat/stream` | Same, as server-sent events (`step`, `text`, `done`) |
 
 ## Building for the stores
 
@@ -223,10 +259,8 @@ Before publishing, change `ios.bundleIdentifier` and `android.package` in `app.j
 
 ## Roadmap ideas
 
-- Stream Copilot replies token by token (SSE)
-- Push notifications for new high-match jobs (a scheduled background agent)
-- Sign in with Apple / Google
-- Resume PDF upload and parsing
+- Score new jobs for alerts with the match agent, not only keywords
+- Two-way calendar sync (update or remove an event when the interview moves)
 - Evaluation set for the match agent (measure scoring quality as prompts change)
 
 ## Credits

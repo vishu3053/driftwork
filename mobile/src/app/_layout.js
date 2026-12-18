@@ -14,6 +14,8 @@ import { AppProvider } from '../context/AppContext';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { ToastProvider } from '../components/rx/molecules/Toast';
 import AnimatedSplash from '../components/AnimatedSplash';
+import AppLock from '../components/AppLock';
+import Notifications from '../components/Notifications';
 import { ThemeProvider, useTheme, F } from '../theme';
 
 // Keep the native splash up until fonts and the saved session are loaded.
@@ -99,8 +101,20 @@ function Root({ fontsReady }) {
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="job/[id]" options={{ title: 'Job details', headerBackTitle: 'Back' }} />
             <Stack.Screen name="settings" options={{ title: 'Settings', headerBackTitle: 'Back' }} />
+            <Stack.Screen name="company/[name]" options={{ title: 'Company', headerBackTitle: 'Back' }} />
+            <Stack.Screen name="searches" options={{ title: 'Saved searches', headerBackTitle: 'Back' }} />
+            <Stack.Screen name="hidden-jobs" options={{ title: 'Hidden jobs', headerBackTitle: 'Back' }} />
+          </Stack.Protected>
+
+          {/* Account security: signed-in users only. */}
+          <Stack.Protected guard={signedIn}>
+            <Stack.Screen name="account/verify-email" options={{ title: '', headerBackTitle: 'Back' }} />
+            <Stack.Screen name="account/password" options={{ title: '', headerBackTitle: 'Back' }} />
+            <Stack.Screen name="account/email" options={{ title: '', headerBackTitle: 'Back' }} />
           </Stack.Protected>
         </Stack>
+        <Notifications />
+        <AppLock />
         {!introDone && <AnimatedSplash onDone={() => setIntroDone(true)} />}
       </AppProvider>
     </ToastProvider>

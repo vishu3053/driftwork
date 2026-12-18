@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable as RNPressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -11,7 +11,7 @@ import { CompanyLogo, MatchBadge, Tag } from './ui';
 
 const PRESS = { scale: 0.97, useSpring: true, damping: 15, stiffness: 300 };
 
-function JobCard({ job, saved, onToggleSave, match, footer, index = 0, animate = true }) {
+function JobCard({ job, saved, onToggleSave, onMore, match, footer, index = 0, animate = true }) {
   const t = useTheme();
   return (
     <Animated.View entering={animate ? enterAt(index) : undefined} layout={LinearTransition.springify().damping(18)}>
@@ -34,6 +34,11 @@ function JobCard({ job, saved, onToggleSave, match, footer, index = 0, animate =
             </Text>
           </View>
           {onToggleSave && <BookmarkButton saved={saved} onToggle={onToggleSave} job={job} />}
+          {onMore && (
+            <RNPressable onPress={() => onMore(job)} hitSlop={10} accessibilityLabel={`More actions for ${job.title}`} style={styles.more}>
+              <Ionicons name="ellipsis-horizontal" size={20} color={t.textMuted} />
+            </RNPressable>
+          )}
         </View>
 
         <View style={styles.meta}>
@@ -72,6 +77,7 @@ export default memo(JobCard);
 const styles = StyleSheet.create({
   card: { borderRadius: radius.lg, borderWidth: 1, padding: 16, gap: 12 },
   row: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  more: { paddingVertical: 4, paddingLeft: 2 },
   title: { fontSize: 16, fontFamily: F[700], lineHeight: 21 },
   company: { fontSize: 13, marginTop: 2 },
   meta: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },

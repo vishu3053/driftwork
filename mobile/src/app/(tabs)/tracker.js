@@ -1,10 +1,14 @@
-// Application Tracker: a lightweight pipeline (Saved → Applied → Interview → Offer).
+// Application Tracker: a pipeline (Saved → Applied → Interview → Offer) with follow-up reminders,
+// interview dates, a notes timeline per application, CSV export and a weekly summary.
 import { useMemo, useState } from 'react';
 import { Alert, FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { STATUSES, useApp } from '../../context/AppContext';
 import JobCard from '../../components/JobCard';
+import ApplicationSheet from '../../components/ApplicationSheet';
+import { followUpState, trackerToCsv, weeklySummary } from '../../utils/tracker';
+import { shareTextFile } from '../../utils/files';
 import { Button, Chip, EmptyState } from '../../components/ui';
 import { AnimatedNumber, haptic, toast } from '../../components/motion';
 import Animated, { FadeOut } from 'react-native-reanimated';
@@ -16,6 +20,7 @@ export default function Tracker() {
   const tabSpace = useTabBarSpace();
   const { tracker, setStatus, removeJob, matches } = useApp();
   const [filter, setFilter] = useState('all');
+  const [openId, setOpenId] = useState(null);
 
   const entries = useMemo(() => Object.values(tracker).sort((a, b) => b.updatedAt - a.updatedAt), [tracker]);
   const counts = useMemo(() => {
@@ -24,6 +29,16 @@ export default function Tracker() {
     return c;
   }, [entries]);
   const visible = filter === 'all' ? entries : entries.filter((e) => e.status === filter);
+  const week = useMemo(() => weeklySummary(entries), [entries]);
+
+  const exportCsv = async () => {
+    try {
+      const how = await shareTextFile(`driftwork-applications-${new Date().toISOString().slice(0, 10)}.csv`, trackerToCsv(entries), 'text/csv');
+      if (how === 'downloaded') toast.success('Tracker exported', { description: `${entries.length} jobs saved as a CSV file.` });
+    } catch (err) {
+      toast.error("Couldn't export", { description: err.message });
+    }
+  };
 
   const confirmRemove = (entry) => {
     const doRemove = () => {
@@ -55,6 +70,37 @@ export default function Tracker() {
       contentContainerStyle={{ padding: 20, gap: 12, paddingBottom: tabSpace + 12 }}
       ListHeaderComponent={
         <View style={{ gap: 14, marginBottom: 2 }}>
+          <View style={[styles.week, { backgroundColor: t.highlight }]}>
+            <View style={styles.weekTop}>
+              <Text style={[styles.weekTitle, { color: t.onHighlight }]}>This week</Text>
+              <Pressable onPress={exportCsv} style={[styles.exportBtn, { backgroundColor: t.onHighlight }]} accessibilityRole="button" accessibilityLabel="Export tracker to CSV">
+                <Ionicons name="download-outline" size={14} color={t.highlight} />
+                <Text style={{ color: t.highlight, fontSize: 12, fontFamily: F[700] }}>Export CSV</Text>
+              </Pressable>
+            </View>
+            <View style={styles.weekStats}>
+              <WeekStat value={week.saved} label="saved" color={t.onHighlight} />
+              <WeekStat value={week.applied} label="applied" color={t.onHighlight} />
+              <WeekStat value={week.interviews} label="interviews" color={t.onHighlight} />
+            </View>
+            {week.upcoming.slice(0, 2).map((e) => (
+              <Pressable key={e.job.id} onPress={() => setOpenId(e.job.id)} style={styles.weekLine}>
+                <Ionicons name="calendar" size={14} color={t.onHighlight} />
+                <Text style={{ color: t.onHighlight, fontSize: 13, flex: 1 }} numberOfLines={1}>
+                  {new Date(e.interviewAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} · {e.job.company} interview
+                </Text>
+              </Pressable>
+            ))}
+            {week.followUpsDue.slice(0, 2).map((e) => (
+              <Pressable key={e.job.id} onPress={() => setOpenId(e.job.id)} style={styles.weekLine}>
+                <Ionicons name="alarm" size={14} color={t.onHighlight} />
+                <Text style={{ color: t.onHighlight, fontSize: 13, flex: 1 }} numberOfLines={1}>Follow up with {e.job.company}</Text>
+              </Pressable>
+            ))}
+            {!week.saved && !week.applied && !week.upcoming.length && (
+              <Text style={{ color: t.onHighlight, fontSize: 13, opacity: 0.75 }}>Nothing yet this week. Apply to one job today to get going.</Text>
+            )}
+          </View>
           <View style={styles.stats}>
             {STATUSES.slice(0, 4).map((s) => (
               <View key={s.key} style={[styles.stat, { backgroundColor: t.surface, borderColor: t.border }]}>
@@ -86,6 +132,7 @@ export default function Tracker() {
             match={matches[item.job.id]}
             footer={
               <View style={{ gap: 10 }}>
+                <ApplicationMeta item={item} t={t} onOpen={() => setOpenId(item.job.id)} />
                 {!!item.note && (
                   <View style={[styles.note, { backgroundColor: t.accentSoft }]}>
                     <Ionicons name="sparkles" size={13} color={t.accent} />
@@ -112,7 +159,10 @@ export default function Tracker() {
                       </Pressable>
                     );
                   })}
-                  <Pressable onPress={() => confirmRemove(item)} hitSlop={8} style={{ marginLeft: 'auto' }}>
+                  <Pressable onPress={() => setOpenId(item.job.id)} hitSlop={8} style={{ marginLeft: 'auto' }} accessibilityLabel={`Notes and reminders for ${item.job.title}`}>
+                    <Ionicons name="create-outline" size={18} color={t.textMuted} />
+                  </Pressable>
+                  <Pressable onPress={() => confirmRemove(item)} hitSlop={8} accessibilityLabel={`Remove ${item.job.title}`}>
                     <Ionicons name="trash-outline" size={18} color={t.textMuted} />
                   </Pressable>
                 </View>
@@ -121,11 +171,60 @@ export default function Tracker() {
           />
         </Animated.View>
       )}
+      ListFooterComponent={openId ? <ApplicationSheet jobId={openId} onClose={() => setOpenId(null)} /> : null}
     />
   );
 }
 
+function WeekStat({ value, label, color }) {
+  return (
+    <View style={{ flex: 1 }}>
+      <Text style={{ color, fontSize: 26, fontFamily: F[800] }}>{value}</Text>
+      <Text style={{ color, fontSize: 12.5, fontFamily: F[600], opacity: 0.75 }}>{label}</Text>
+    </View>
+  );
+}
+
+function ApplicationMeta({ item, t, onOpen }) {
+  const follow = followUpState(item);
+  const notes = (item.timeline || []).filter((x) => x.type === 'note').length;
+  if (!follow && !item.interviewAt && !notes) return null;
+  const tone = { danger: t.danger, warning: t.warning, muted: t.textMuted };
+  return (
+    <Pressable onPress={onOpen} style={styles.metaRow}>
+      {follow && (
+        <View style={styles.metaItem}>
+          <Ionicons name="alarm-outline" size={13} color={tone[follow.tone]} />
+          <Text style={{ color: tone[follow.tone], fontSize: 12.5, fontFamily: F[600] }}>{follow.text}</Text>
+        </View>
+      )}
+      {!!item.interviewAt && (
+        <View style={styles.metaItem}>
+          <Ionicons name="calendar-outline" size={13} color={t.accent} />
+          <Text style={{ color: t.text, fontSize: 12.5, fontFamily: F[600] }}>
+            Interview {new Date(item.interviewAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+          </Text>
+        </View>
+      )}
+      {notes > 0 && (
+        <View style={styles.metaItem}>
+          <Ionicons name="create-outline" size={13} color={t.textMuted} />
+          <Text style={{ color: t.textMuted, fontSize: 12.5 }}>{notes} note{notes === 1 ? '' : 's'}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  week: { padding: 18, borderRadius: radius.xl, gap: 10 },
+  weekTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  weekTitle: { fontSize: 18, fontFamily: F[800] },
+  exportBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill },
+  weekStats: { flexDirection: 'row', gap: 8 },
+  weekLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   stats: { flexDirection: 'row', gap: 8 },
   stat: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: radius.md, borderWidth: 1, gap: 2 },
   statNum: { fontSize: 20, fontFamily: F[800] },

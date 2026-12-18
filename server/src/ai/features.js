@@ -1,7 +1,10 @@
 // Single-call AI features (workflows, not agents): each is one structured
-// request to Claude with a strict JSON schema, so the app can render the
+// request to the AI provider with a strict JSON schema, so the app can render the
 // result as native UI instead of a wall of text.
-import { createStructured, jobToText, profileToText } from "./claude.js";
+import { MINIMAL_PERSONAL_DATA, generateJSON } from "./llm.js";
+import { jobToText, profileToText as profileText } from "./prompts.js";
+
+const profileToText = (profile) => profileText(profile, { minimal: MINIMAL_PERSONAL_DATA });
 
 const str = { type: "string" };
 const strArray = { type: "array", items: str };
@@ -26,23 +29,20 @@ const matchSchema = obj({
   },
 });
 
-export async function matchJobs(profile, jobs) {
-  const result = await createStructured({
+export async function matchJobs(profile, jobs, notInterested = []) {
+  const dismissed = notInterested.length
+    ? `\n\nJOBS THE CANDIDATE MARKED "NOT INTERESTED" (score similar postings lower)\n${notInterested.slice(0, 15).map((f) => `- ${f.title} (${f.tags.slice(0, 5).join(", ")})`).join("\n")}`
+    : "";
+  const result = await generateJSON({
     schema: matchSchema,
-    output_config: { effort: "low" },
+    effort: "low",
     system:
       "You are a candid career coach who evaluates how well a candidate fits remote job postings. " +
       "Score each job from 0 to 100 based on skills overlap, seniority fit, location eligibility and salary expectations. " +
       "Be honest: a junior candidate is a 'stretch' for a senior role. Give at most 3 short reasons (under 15 words each) " +
-      "and list the most important missing skills (at most 4). Return one entry per job, using the exact Job ID.",
-    messages: [
-      {
-        role: "user",
-        content: `CANDIDATE PROFILE\n${profileToText(profile)}\n\nJOBS\n${jobs
-          .map((j) => jobToText(j, { full: false }))
-          .join("\n\n---\n\n")}`,
-      },
-    ],
+      "and list the most important missing skills (at most 4). If the candidate needs visa sponsorship and a posting rules it out, " +
+      "score it low. Return one entry per job, using the exact Job ID.",
+    prompt: `CANDIDATE PROFILE\n${profileToText(profile)}\n\nJOBS\n${jobs.map((j) => jobToText(j, { full: false })).join("\n\n---\n\n")}${dismissed}`,
   });
   return result.matches.map((m) => ({ ...m, score: Math.max(0, Math.min(100, m.score)) }));
 }
@@ -57,9 +57,9 @@ const tailorSchema = obj({
 });
 
 export async function tailorResume(profile, job) {
-  return createStructured({
+  return generateJSON({
     schema: tailorSchema,
-    output_config: { effort: "medium" },
+    effort: "medium",
     system:
       "You help candidates tailor their resume to a specific job without inventing experience. " +
       "Only reframe what is actually in the candidate's profile; if something is missing, do not fabricate it. " +
@@ -67,9 +67,7 @@ export async function tailorResume(profile, job) {
       "(start with strong verbs, quantify only when the profile gives numbers), ATS keywords from the posting that the " +
       "candidate genuinely has but should mention, and a concise cover letter (under 220 words, plain text, no placeholders " +
       "except the hiring manager greeting).",
-    messages: [
-      { role: "user", content: `CANDIDATE PROFILE\n${profileToText(profile)}\n\nTARGET JOB\n${jobToText(job)}` },
-    ],
+    prompt: `CANDIDATE PROFILE\n${profileToText(profile)}\n\nTARGET JOB\n${jobToText(job)}`,
   });
 }
 
@@ -89,16 +87,14 @@ const interviewSchema = obj({
 });
 
 export async function interviewPrep(profile, job) {
-  return createStructured({
+  return generateJSON({
     schema: interviewSchema,
-    output_config: { effort: "medium" },
+    effort: "medium",
     system:
       "You are an interview coach for remote roles. Generate 6 likely interview questions for this specific job " +
       "(mix of behavioral, technical, role-specific and remote-work culture). For each, explain briefly why they ask it and " +
       "give answer tips that reference the candidate's real background. Then suggest 3 smart questions the candidate " +
       "should ask the interviewer, and a short prep checklist (4-6 items).",
-    messages: [
-      { role: "user", content: `CANDIDATE PROFILE\n${profileToText(profile)}\n\nJOB\n${jobToText(job)}` },
-    ],
+    prompt: `CANDIDATE PROFILE\n${profileToText(profile)}\n\nJOB\n${jobToText(job)}`,
   });
 }

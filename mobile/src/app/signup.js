@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { router } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
+import SocialSignIn from '../components/SocialSignIn';
 import { AuthScreen, EMAIL_RE, StrengthMeter } from '../components/AuthForm';
 import { Button, ErrorBox, TextField } from '../components/ui';
 import { haptic, toast } from '../components/motion';
@@ -31,7 +32,7 @@ export default function Signup() {
     try {
       await signup(name.trim(), email.trim(), password);
       haptic.success();
-      toast.success(`Welcome, ${name.trim().split(' ')[0]}!`, { description: 'Add your skills in Profile to unlock AI matching.' });
+      toast.success(`Welcome, ${name.trim().split(' ')[0]}!`, { description: 'We emailed you a code to verify your address.' });
     } catch (err) {
       setServerError(err.message);
       setBusy(false);
@@ -95,6 +96,7 @@ export default function Signup() {
       <StrengthMeter password={password} />
       <ErrorBox message={serverError} />
       <Button title="Create account" icon="arrow-forward" loading={busy} onPress={submit} style={{ marginTop: 6 }} />
+      <SocialSignIn />
       <Text style={[styles.legal, { color: t.textMuted }]}>
         Your password is stored as a salted hash on the Driftwork server and never in plain text.
       </Text>

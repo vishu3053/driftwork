@@ -35,7 +35,12 @@ function jobLevel(title) {
 }
 
 /** Same shape as the AI matcher: { jobId, score, verdict, reasons, missingSkills }. */
-export function keywordMatch(profile = {}, jobs = []) {
+/**
+ * @param {object[]} notInterested  jobs the user marked "Not interested" ({ title, tags }):
+ *   postings that look like them score lower.
+ */
+export function keywordMatch(profile = {}, jobs = [], notInterested = []) {
+  const dislikedTitles = notInterested.map((f) => norm(f.title).split(/\s+/).filter((w) => w.length > 3));
   const skills = [...new Set((profile.skills || []).map(norm).filter(Boolean))];
   const level = LEVEL_RANK[profile.experienceLevel];
   const wantedPlace = norm(profile.preferredLocation).split(/[,(/]/)[0].trim();
@@ -78,7 +83,20 @@ export function keywordMatch(profile = {}, jobs = []) {
       if (job.salaryMax < goal) reasons.push("Pays below your salary goal");
     }
 
-    const score = Math.round(Math.max(0, Math.min(100, skillScore + levelScore + locScore + salaryScore)));
+    // Visa: postings that say they can't sponsor don't fit someone who needs sponsorship.
+    let penalty = 0;
+    if (profile.needsVisaSponsorship && /\b(no|not|unable to|cannot|can't) (offer |provide )?(visa )?sponsor/.test(text)) {
+      penalty += 25;
+      reasons.unshift("Says it can't sponsor visas");
+    }
+    // Not interested: titles that share most words with jobs the user dismissed.
+    const titleWords = new Set(norm(job.title).split(/\s+/));
+    if (dislikedTitles.some((words) => words.length && words.filter((w) => titleWords.has(w)).length / words.length >= 0.6)) {
+      penalty += 20;
+      reasons.push("Similar to a job you marked as not interested");
+    }
+
+    const score = Math.round(Math.max(0, Math.min(100, skillScore + levelScore + locScore + salaryScore - penalty)));
     const verdict = score >= 75 ? "strong" : score >= 55 ? "good" : score >= 35 ? "stretch" : "weak";
     const have = new Set(skills.map(canon));
     const missingSkills = job.tags.filter((t) => t && !have.has(canon(t)) && !skills.some((s) => mentions(norm(t), s))).slice(0, 4);
@@ -92,8 +110,8 @@ const STOPWORDS = new Set(
     "tell know more make earn salary salaries pay paid now right new latest top help list any looking open opening openings position positions").split(" "),
 );
 
-/** Copilot without Claude: searches jobs for the words in the question. */
-export async function offlineCopilot({ history }) {
+/** Copilot without AI: searches jobs for the words in the question. */
+export async function offlineCopilot({ history, reason = "offline" }) {
   const question = String(history?.[history.length - 1]?.content || "");
   const words = norm(question)
     .replace(/[^a-z0-9+#.\s-]/g, " ")
@@ -123,14 +141,19 @@ export async function offlineCopilot({ history }) {
   if (!jobs.length) jobs = await searchJobs({ limit: 5 });
 
   const list = jobs.map((j, i) => `${i + 1}. ${j.title} at ${j.company} (${j.location}${j.salary ? `, ${j.salary}` : ""})`).join("\n");
-  const intro = used && jobs.length
-    ? `AI is offline on this server, so I can't reason about your question. Here are the best keyword matches for "${used}":`
-    : "AI is offline on this server, so I can't reason about your question. Here are the newest remote jobs:";
+  const why = reason === "daily_limit"
+    ? "You've used today's AI requests, so this is a plain keyword search."
+    : "AI is offline on this server, so I can't reason about your question.";
+  const intro = used && jobs.length ? `${why} Here are the best keyword matches for "${used}":` : `${why} Here are the newest remote jobs:`;
+  const outro = reason === "daily_limit"
+    ? "Tap a job to open it. Full Copilot answers come back when your AI requests reset at midnight UTC."
+    : "Tap a job to open it. Full Copilot answers come back once AI is set up on the server.";
   return {
-    reply: `${intro}\n\n${list}\n\nTap a job to open it. Full Copilot answers come back once Claude credentials are set up.`,
+    reply: `${intro}\n\n${list}\n\n${outro}`,
     steps: [{ tool: "search_jobs", input: { query: used }, summary: `Keyword search found ${jobs.length} job${jobs.length === 1 ? "" : "s"}`, error: false }],
     jobs,
     actions: [],
+    sources: { jobs: jobs.map((j) => ({ id: j.id, title: j.title, company: j.company, source: j.source, read: false })), market: [] },
     offline: true,
   };
 }

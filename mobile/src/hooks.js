@@ -5,7 +5,7 @@ import { useAuth } from './context/AuthContext';
 import { toast } from './components/motion';
 
 /**
- * AI features need an account (the server protects its Claude budget).
+ * AI features need an account (the server protects its AI budget).
  * Returns a guard: call it before an AI action; it returns false and sends
  * guests to sign-up instead.
  */
