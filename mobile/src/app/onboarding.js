@@ -21,7 +21,7 @@ const SLIDES = [
   {
     key: 'feed',
     title: 'Every remote job,\none feed.',
-    body: 'Driftwork pulls fresh listings from six remote job boards every few hours and removes the duplicates.',
+    body: 'Driftwork pulls fresh listings from remote job boards, company career sites and Hacker News every few hours and removes the duplicates.',
     Visual: FeedVisual,
   },
   {
@@ -168,7 +168,7 @@ function MiniJob({ title, company, color, tilt = 0, delay = 0 }) {
 }
 
 function FeedVisual() {
-  const sources = ['Remote OK', 'Jobicy', 'Himalayas', 'Remotive', 'Working Nomads', 'Arbeitnow'];
+  const sources = ['Remote OK', 'Himalayas', 'Remotive', 'Company sites', 'Hacker News', '+3 more'];
   return (
     <View style={styles.visualInner}>
       <View style={styles.sourceRow}>
