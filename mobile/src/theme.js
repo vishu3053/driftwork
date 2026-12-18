@@ -75,11 +75,12 @@ export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 };
 
 const ThemeContext = createContext(null);
 const PREF_KEY = 'dw.themePref';
+const DEFAULT_PREF = 'light';
 
-/** Lets the user pick System / Light / Dark; the choice is saved on the device. */
+/** Lets the user pick System / Light / Dark (Light by default); the choice is saved on the device. */
 export function ThemeProvider({ children }) {
   const system = useColorScheme();
-  const [pref, setPrefState] = useState('system');
+  const [pref, setPrefState] = useState(DEFAULT_PREF);
   useEffect(() => {
     AsyncStorage.getItem(PREF_KEY).then((v) => v && setPrefState(v)).catch(() => {});
   }, []);
@@ -99,11 +100,9 @@ export function ThemeProvider({ children }) {
 
 export function useTheme() {
   const ctx = useContext(ThemeContext);
-  const system = useColorScheme();
-  if (ctx) return ctx.theme;
-  return system === 'light' ? light : dark;
+  return ctx ? ctx.theme : light;
 }
 
 export function useThemePref() {
-  return useContext(ThemeContext) ?? { pref: 'system', setPref: () => {} };
+  return useContext(ThemeContext) ?? { pref: DEFAULT_PREF, setPref: () => {} };
 }
