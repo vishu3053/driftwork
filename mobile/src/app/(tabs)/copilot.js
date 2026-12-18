@@ -226,6 +226,11 @@ export default function Copilot() {
           </View>
         }
       />
+      {usage && (
+        <Text style={[styles.usage, { color: usage.remaining <= 5 ? t.warning : t.textMuted }]}>
+          {usage.remaining > 0 ? `${usage.remaining} of ${usage.limit} AI requests left today` : 'Daily AI limit reached · keyword search until midnight UTC'}
+        </Text>
+      )}
       <View style={[styles.inputBar, { backgroundColor: t.background, borderColor: t.border, paddingBottom: keyboardOpen ? 10 : tabSpace }]}>
         <TextInput
           value={input}
@@ -252,11 +257,6 @@ export default function Copilot() {
           </View>
         </SpringPressable>
       </View>
-      {usage && (
-        <Text style={[styles.usage, { color: usage.remaining <= 5 ? t.warning : t.textMuted, bottom: keyboardOpen ? 70 : tabSpace + 58 }]} pointerEvents="none">
-          {usage.remaining > 0 ? `${usage.remaining} of ${usage.limit} AI requests left today` : 'Daily AI limit reached · keyword search until midnight UTC'}
-        </Text>
-      )}
       {showChats && <ChatsSheet onClose={() => setShowChats(false)} onNew={newChat} onSwitch={() => abortRef.current?.abort()} />}
     </KeyboardAvoidingView>
   );
@@ -472,7 +472,7 @@ const styles = StyleSheet.create({
   headerBtn: { padding: 8 },
   badge: { position: 'absolute', top: 2, right: 0, minWidth: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
   badgeText: { fontSize: 10, fontFamily: F[800] },
-  usage: { position: 'absolute', alignSelf: 'center', fontSize: 11.5, fontFamily: F[600] },
+  usage: { textAlign: 'center', fontSize: 11.5, fontFamily: F[600], paddingTop: 4, paddingBottom: 2 },
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, maxWidth: 620, alignSelf: 'center', width: '100%' },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

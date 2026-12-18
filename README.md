@@ -15,23 +15,29 @@ A cross-platform (iOS · Android · Web) remote-jobs app with a team of AI caree
     <td align="center"><img src="docs/screenshots/onboarding.png" width="200" alt="Onboarding" /><br/><sub>Onboarding</sub></td>
     <td align="center"><img src="docs/screenshots/welcome.png" width="200" alt="Welcome" /><br/><sub>Welcome</sub></td>
     <td align="center"><img src="docs/screenshots/signup.png" width="200" alt="Sign up" /><br/><sub>Sign up</sub></td>
-    <td align="center"><img src="docs/screenshots/discover-dark.png" width="200" alt="Discover" /><br/><sub>Discover</sub></td>
+    <td align="center"><img src="docs/screenshots/discover-light.png" width="200" alt="Discover" /><br/><sub>Discover</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/job-dark.png" width="200" alt="Job details + AI tools" /><br/><sub>Job details + AI tools</sub></td>
-    <td align="center"><img src="docs/screenshots/copilot-dark.png" width="200" alt="Career Copilot" /><br/><sub>Career Copilot</sub></td>
-    <td align="center"><img src="docs/screenshots/tracker-dark.png" width="200" alt="Application tracker" /><br/><sub>Application tracker</sub></td>
-    <td align="center"><img src="docs/screenshots/profile-dark.png" width="200" alt="Profile" /><br/><sub>Profile</sub></td>
+    <td align="center"><img src="docs/screenshots/job-light.png" width="200" alt="Job details + AI tools" /><br/><sub>Job details + AI tools</sub></td>
+    <td align="center"><img src="docs/screenshots/copilot-light.png" width="200" alt="Career Copilot (streaming, sources)" /><br/><sub>Career Copilot (streaming, sources)</sub></td>
+    <td align="center"><img src="docs/screenshots/copilot-email-light.png" width="200" alt="Copilot drafts a follow-up" /><br/><sub>Copilot drafts a follow-up</sub></td>
+    <td align="center"><img src="docs/screenshots/tracker-light.png" width="200" alt="Tracker + weekly summary" /><br/><sub>Tracker + weekly summary</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/settings-dark.png" width="200" alt="Settings & job sources" /><br/><sub>Settings & job sources</sub></td>
-    <td align="center"><img src="docs/screenshots/discover-light.png" width="200" alt="Discover (light)" /><br/><sub>Discover (light)</sub></td>
-    <td align="center"><img src="docs/screenshots/job-light.png" width="200" alt="Job details (light)" /><br/><sub>Job details (light)</sub></td>
-    <td align="center"><img src="docs/screenshots/tracker-light.png" width="200" alt="Tracker (light)" /><br/><sub>Tracker (light)</sub></td>
+    <td align="center"><img src="docs/screenshots/application-light.png" width="200" alt="Reminders, interview, notes" /><br/><sub>Reminders, interview, notes</sub></td>
+    <td align="center"><img src="docs/screenshots/company-light.png" width="200" alt="Company page" /><br/><sub>Company page</sub></td>
+    <td align="center"><img src="docs/screenshots/profile-light.png" width="200" alt="Profile strength + resume import" /><br/><sub>Profile strength + resume import</sub></td>
+    <td align="center"><img src="docs/screenshots/settings-light.png" width="200" alt="Settings, security & alerts" /><br/><sub>Settings, security & alerts</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/discover-dark.png" width="200" alt="Discover (dark)" /><br/><sub>Discover (dark)</sub></td>
+    <td align="center"><img src="docs/screenshots/job-dark.png" width="200" alt="Job details (dark)" /><br/><sub>Job details (dark)</sub></td>
+    <td align="center"><img src="docs/screenshots/copilot-dark.png" width="200" alt="Copilot (dark)" /><br/><sub>Copilot (dark)</sub></td>
+    <td align="center"><img src="docs/screenshots/tracker-dark.png" width="200" alt="Tracker (dark)" /><br/><sub>Tracker (dark)</sub></td>
   </tr>
 </table>
 
-<sub>Captured from the Expo web build with live listings from the six job boards. The profile and tracker hold sample data.</sub>
+<sub>Captured from the Expo web build with live listings from the six job boards. The profile, tracker and Copilot chats hold sample data.</sub>
 
 ## What it does
 
