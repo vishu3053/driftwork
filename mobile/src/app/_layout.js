@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Stack, router } from 'expo-router';
+import { Stack, router, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import {
@@ -49,10 +49,17 @@ function Root({ fontsReady }) {
   // Entering the signed-out state (after onboarding, sign-out or account deletion): land on Welcome.
   // The route guards alone would pick whichever auth screen comes first.
   // Becoming signed in or a guest: go to the app (Welcome stays reachable for guests, so nothing else moves them).
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  });
   const wasEntered = useRef(null); // null until the saved session has loaded, so cold starts keep deep links
   useEffect(() => {
     if (!ready) return;
-    if (onboarded && !entered) setTimeout(() => router.replace('/welcome'), 0);
+    // On a cold start, keep a deep link or web refresh on /login or /signup instead of forcing Welcome.
+    const onAuthScreen = wasEntered.current === null && ['/login', '/signup'].includes(pathnameRef.current);
+    if (onboarded && !entered && !onAuthScreen) setTimeout(() => router.replace('/welcome'), 0);
     else if (entered && wasEntered.current === false) setTimeout(() => router.replace('/'), 0);
     wasEntered.current = entered;
   }, [ready, onboarded, entered]);
