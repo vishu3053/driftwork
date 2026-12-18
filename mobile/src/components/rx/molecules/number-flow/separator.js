@@ -15,7 +15,7 @@ import { styles } from "./styles";
 
 const AnimatedText = Animated.createAnimatedComponent(Text);
 
-const Separator = memo(({ char, active, fontSize, color, fontWeight }) => {
+const Separator = memo(({ char, active, fontSize, color, fontWeight, fontFamily }) => {
   const fullWidth = fontSize * SEPARATOR_WIDTH_RATIO;
   const height = fontSize * DIGIT_HEIGHT_RATIO;
 
@@ -35,7 +35,7 @@ const Separator = memo(({ char, active, fontSize, color, fontWeight }) => {
       <AnimatedText
         style={[
           styles.glyph,
-          { fontSize, color, fontWeight, lineHeight: height },
+          { fontSize, color, fontWeight, fontFamily, lineHeight: height },
         ]}
       >
         {char}

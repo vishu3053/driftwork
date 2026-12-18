@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable } from './rx/atoms/pressable';
 import { BookmarkButton, enterAt } from './motion';
-import { radius, useTheme } from '../theme';
+import { radius, useTheme, F } from '../theme';
 import { jobTypeLabel, timeAgo } from '../utils/format';
 import { CompanyLogo, MatchBadge, Tag } from './ui';
 
@@ -40,6 +40,7 @@ function JobCard({ job, saved, onToggleSave, match, footer, index = 0, animate =
           <Meta icon="globe-outline" text={job.location} />
           <Meta icon="briefcase-outline" text={jobTypeLabel(job.jobType)} />
           {!!job.salary && <Meta icon="cash-outline" text={job.salary} />}
+          {!!job.source && <Meta icon="link-outline" text={job.source} />}
         </View>
 
         <View style={styles.tags}>
@@ -71,7 +72,7 @@ export default memo(JobCard);
 const styles = StyleSheet.create({
   card: { borderRadius: radius.lg, borderWidth: 1, padding: 16, gap: 12 },
   row: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-  title: { fontSize: 16, fontWeight: '700', lineHeight: 21 },
+  title: { fontSize: 16, fontFamily: F[700], lineHeight: 21 },
   company: { fontSize: 13, marginTop: 2 },
   meta: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '60%' },

@@ -1,18 +1,19 @@
 // Discover: search + filter remote jobs, and let the AI Match Agent rank them.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ai, fetchJobs, getCategoriesFrom } from '../../api/client';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
+import { useRequireAccount } from '../../hooks';
 import JobCard from '../../components/JobCard';
 import { Button, Chip, EmptyState, ErrorBox } from '../../components/ui';
 import { AnimatedNumber, JobCardSkeleton, toast } from '../../components/motion';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
-import { brand, radius, useTheme } from '../../theme';
-import { JOB_TYPES } from '../../utils/format';
+import { brand, radius, useTheme, F } from '../../theme';
+import { JOB_TYPES, initials } from '../../utils/format';
 
 const SALARY_OPTIONS = [0, 50000, 80000, 100000, 130000];
 const SKELETONS = [{ id: 'sk-1' }, { id: 'sk-2' }, { id: 'sk-3' }, { id: 'sk-4' }];
@@ -21,6 +22,8 @@ export default function Discover() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { profile, profileComplete, isSaved, toggleSave, matches, addMatches } = useApp();
+  const { user } = useAuth();
+  const requireAccount = useRequireAccount();
 
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -32,9 +35,7 @@ export default function Discover() {
 
   const [jobs, setJobs] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [source, setSource] = useState('');
   const [offline, setOffline] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [matching, setMatching] = useState(false);
   const [matchError, setMatchError] = useState('');
@@ -44,18 +45,34 @@ export default function Discover() {
     return () => clearTimeout(id);
   }, [query]);
 
-  const load = useCallback(async () => {
-    const res = await fetchJobs({ q: debounced, category, jobType, minSalary });
-    setJobs(res.jobs);
-    setSource(res.source);
-    setOffline(res.offline);
-    if (!debounced && !category && !jobType && !minSalary) setCategories(getCategoriesFrom(res.jobs));
-  }, [debounced, category, jobType, minSalary]);
+  const apply = useCallback(
+    (res) => {
+      setJobs(res.jobs);
+      setOffline(res.offline);
+      if (!debounced && !category && !jobType && !minSalary) setCategories(getCategoriesFrom(res.jobs));
+    },
+    [debounced, category, jobType, minSalary],
+  );
+  const load = useCallback(
+    () => fetchJobs({ q: debounced, category, jobType, minSalary }).then(apply),
+    [debounced, category, jobType, minSalary, apply],
+  );
 
+  // "loading" = the results on screen are for an older query.
+  const queryKey = JSON.stringify([debounced, category, jobType, minSalary]);
+  const [loadedKey, setLoadedKey] = useState(null);
+  const loading = loadedKey !== queryKey;
   useEffect(() => {
-    setLoading(true);
-    load().finally(() => setLoading(false));
-  }, [load]);
+    let cancelled = false;
+    fetchJobs({ q: debounced, category, jobType, minSalary }).then((res) => {
+      if (cancelled) return; // a newer query started
+      apply(res);
+      setLoadedKey(queryKey);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [debounced, category, jobType, minSalary, apply, queryKey]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -64,6 +81,7 @@ export default function Discover() {
   };
 
   const runMatch = async () => {
+    if (!requireAccount()) return;
     if (!profileComplete) {
       router.push('/profile');
       return;
@@ -96,38 +114,57 @@ export default function Discover() {
   const scoredCount = jobs.filter((j) => matches[j.id]).length;
   const activeFilters = [jobType, minSalary].filter(Boolean).length;
 
+  const firstName = (user?.name || profile.name || '').split(' ')[0];
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+
   const header = (
-    <View>
-      <LinearGradient colors={brand.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.hero, { paddingTop: insets.top + 16 }]}>
-        <View style={styles.brandRow}>
-          <Image source={require('../../../assets/logo.png')} style={styles.logo} />
-          <Text style={styles.brandName}>Driftwork</Text>
+    <View style={{ paddingTop: insets.top + 10 }}>
+      <View style={styles.topBar}>
+        <Pressable onPress={() => router.push('/settings')} style={[styles.avatar, { backgroundColor: t.highlight }]} accessibilityLabel="Open settings">
+          <Text style={[styles.avatarText, { color: t.onHighlight }]}>{initials(user?.name || profile.name || 'Guest') || 'G'}</Text>
+        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.greet, { color: t.textMuted }]}>{greeting}{firstName ? ',' : ''}</Text>
+          <Text style={[styles.greetName, { color: t.text }]}>{firstName || 'Explorer'} 👋</Text>
         </View>
-        <Text style={styles.heroTitle}>
-          {profile.name ? `Hi ${profile.name.split(' ')[0]}, find` : 'Find'} remote work that fits you.
-        </Text>
-        <View style={styles.searchBox}>
-          <Ionicons name="search" size={18} color="#64748B" />
+        <Pressable onPress={() => router.push('/settings')} style={[styles.iconBtn, { backgroundColor: t.surface, borderColor: t.border }]} accessibilityLabel="Settings">
+          <Ionicons name="settings-outline" size={20} color={t.text} />
+        </Pressable>
+      </View>
+
+      <Text style={[styles.heroTitle, { color: t.text }]}>
+        Find your next{'\n'}
+        <Text style={{ color: t.dark ? t.highlight : t.accent }}>remote</Text> role.
+      </Text>
+
+      <View style={styles.searchRow}>
+        <View style={[styles.searchBox, { backgroundColor: t.surface, borderColor: t.border }]}>
+          <Ionicons name="search" size={19} color={t.textMuted} />
           <TextInput
             value={query}
             onChangeText={setQuery}
             placeholder="Search roles, skills, companies…"
-            placeholderTextColor="#94A3B8"
-            style={styles.searchInput}
+            placeholderTextColor={t.textMuted}
+            style={[styles.searchInput, { color: t.text }]}
             returnKeyType="search"
             autoCorrect={false}
           />
           {!!query && (
             <Pressable onPress={() => setQuery('')} hitSlop={10}>
-              <Ionicons name="close-circle" size={18} color="#94A3B8" />
+              <Ionicons name="close-circle" size={18} color={t.textMuted} />
             </Pressable>
           )}
-          <Pressable onPress={() => setShowFilters((s) => !s)} style={styles.filterBtn} hitSlop={6}>
-            <Ionicons name="options" size={18} color={brand.indigo} />
-            {activeFilters > 0 && <View style={styles.filterDot} />}
-          </Pressable>
         </View>
-      </LinearGradient>
+        <Pressable
+          onPress={() => setShowFilters((s) => !s)}
+          style={[styles.filterBtn, { backgroundColor: showFilters ? t.highlight : t.primary }]}
+          accessibilityLabel="Filters"
+        >
+          <Ionicons name="options" size={20} color={showFilters ? t.onHighlight : t.onPrimary} />
+          {activeFilters > 0 && <View style={[styles.filterDot, { backgroundColor: t.accent, borderColor: t.primary }]} />}
+        </Pressable>
+      </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
         <Chip label="All" active={!category} onPress={() => setCategory('')} />
@@ -160,27 +197,35 @@ export default function Discover() {
         </Animated.View>
       )}
 
-      <Animated.View layout={LinearTransition} style={[styles.aiCard, { backgroundColor: t.surface, borderColor: t.border }]}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={[styles.aiTitle, { color: t.text }]}>
-            <Ionicons name="sparkles" size={15} color={t.accent} /> AI Match Agent
-          </Text>
-          <Text style={[styles.aiSub, { color: t.textMuted }]}>
-            {profileComplete
-              ? scoredCount
-                ? `${scoredCount} of ${jobs.length} jobs scored against your profile`
-                : 'Score these jobs against your skills and goals'
-              : 'Add your skills in Profile to get personal match scores'}
-          </Text>
+      <Animated.View layout={LinearTransition} style={[styles.aiCard, { backgroundColor: t.highlight }]}>
+        <View style={styles.aiTop}>
+          <View style={[styles.aiPill, { backgroundColor: t.onHighlight }]}>
+            <Ionicons name="sparkles" size={12} color={t.highlight} />
+            <Text style={[styles.aiPillText, { color: t.highlight }]}>AI Match Agent</Text>
+          </View>
+          {scoredCount > 0 && (
+            <Text style={[styles.aiStat, { color: t.onHighlight }]}>
+              {scoredCount}/{jobs.length} scored
+            </Text>
+          )}
         </View>
+        <Text style={[styles.aiTitle, { color: t.onHighlight }]}>
+          {profileComplete ? 'Which of these jobs fit you best?' : 'Get personal match scores'}
+        </Text>
+        <Text style={[styles.aiSub, { color: t.onHighlight }]}>
+          {profileComplete
+            ? 'Claude reads each posting and scores it against your skills, level and goals.'
+            : 'Add your skills and experience in Profile, then let Claude rank every job for you.'}
+        </Text>
         <Button
-          small
-          variant="ai"
-          title={profileComplete ? (scoredCount ? 'Score more' : 'Match me') : 'Set up'}
+          variant="primary"
+          title={profileComplete ? (scoredCount ? 'Score more jobs' : 'Match me') : 'Set up my profile'}
           icon={profileComplete ? 'flash' : 'person-add'}
           loading={matching}
           onPress={runMatch}
           disabled={!jobs.length}
+          style={[styles.aiBtn, { backgroundColor: brand.ink }]}
+          textColor={brand.lime}
         />
       </Animated.View>
       {scoredCount > 0 && (
@@ -189,7 +234,7 @@ export default function Discover() {
           <Chip label="Best match" icon="sparkles-outline" active={sortByMatch} onPress={() => setSortByMatch(true)} />
         </View>
       )}
-      <View style={{ paddingHorizontal: 16 }}>
+      <View style={{ paddingHorizontal: 20 }}>
         <ErrorBox message={matchError} onRetry={runMatch} />
       </View>
 
@@ -198,11 +243,10 @@ export default function Discover() {
           <Text style={[styles.count, { color: t.textMuted }]}>Loading jobs…</Text>
         ) : (
           <>
-            <AnimatedNumber value={jobs.length} size={13} weight="700" color={t.textMuted} />
-            <Text style={[styles.count, { color: t.textMuted }]}>
-              {` remote job${jobs.length === 1 ? '' : 's'}`}
-              {source ? `  ·  via ${source}` : ''}
-            </Text>
+            <Text style={[styles.sectionTitle, { color: t.text }]}>{sortByMatch ? 'Best matches' : 'Latest jobs'}</Text>
+            <View style={{ flex: 1 }} />
+            <AnimatedNumber value={jobs.length} size={13} color={t.textMuted} />
+            <Text style={[styles.count, { color: t.textMuted }]}>{offline ? ' sample jobs' : ' open roles'}</Text>
           </>
         )}
       </View>
@@ -220,10 +264,10 @@ export default function Discover() {
       data={loading ? SKELETONS : visibleJobs}
       keyExtractor={(item) => item.id}
       ListHeaderComponent={header}
-      contentContainerStyle={{ paddingBottom: 32 }}
+      contentContainerStyle={{ paddingBottom: 120 }}
       ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
       renderItem={({ item, index }) => (
-        <View style={{ paddingHorizontal: 16 }}>
+        <View style={{ paddingHorizontal: 20 }}>
           {loading ? (
             <JobCardSkeleton />
           ) : (
@@ -247,24 +291,33 @@ export default function Discover() {
 }
 
 const styles = StyleSheet.create({
-  hero: { paddingHorizontal: 20, paddingBottom: 22, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, gap: 14 },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logo: { width: 32, height: 32, borderRadius: 9, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.6)' },
-  brandName: { color: '#fff', fontSize: 20, fontWeight: '800', letterSpacing: 0.3 },
-  heroTitle: { color: '#fff', fontSize: 24, fontWeight: '800', lineHeight: 31 },
-  searchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: radius.md, paddingLeft: 14, gap: 8, height: 50 },
-  searchInput: { flex: 1, fontSize: 15, color: '#0F172A', height: '100%' },
-  filterBtn: { height: 50, width: 48, alignItems: 'center', justifyContent: 'center', borderLeftWidth: 1, borderLeftColor: '#E2E8F0' },
-  filterDot: { position: 'absolute', top: 12, right: 12, width: 8, height: 8, borderRadius: 4, backgroundColor: brand.teal },
-  chips: { gap: 8, paddingHorizontal: 16, paddingVertical: 14 },
-  filters: { marginHorizontal: 16, marginBottom: 12, padding: 14, borderRadius: radius.lg, borderWidth: 1, gap: 8 },
-  filterLabel: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
+  topBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20 },
+  avatar: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 16, fontFamily: F[800] },
+  greet: { fontSize: 13, fontFamily: F[500] },
+  greetName: { fontSize: 17, fontFamily: F[800] },
+  iconBtn: { width: 46, height: 46, borderRadius: 23, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  heroTitle: { fontSize: 34, lineHeight: 40, fontFamily: F[800], letterSpacing: -0.8, paddingHorizontal: 20, marginTop: 22 },
+  searchRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginTop: 18 },
+  searchBox: { flex: 1, flexDirection: 'row', alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: 18, gap: 10, height: 56 },
+  searchInput: { flex: 1, fontSize: 15, height: '100%', fontFamily: F[500], outlineStyle: 'none' },
+  filterBtn: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
+  filterDot: { position: 'absolute', top: 14, right: 14, width: 10, height: 10, borderRadius: 5, borderWidth: 2 },
+  chips: { gap: 8, paddingHorizontal: 20, paddingVertical: 16 },
+  filters: { marginHorizontal: 20, marginBottom: 14, padding: 16, borderRadius: radius.lg, borderWidth: 1, gap: 8 },
+  filterLabel: { fontSize: 12, fontFamily: F[700], textTransform: 'uppercase', letterSpacing: 0.5 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
-  aiCard: { marginHorizontal: 16, marginBottom: 12, padding: 14, borderRadius: radius.lg, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  aiTitle: { fontSize: 15, fontWeight: '800' },
-  aiSub: { fontSize: 12.5, lineHeight: 17 },
-  sortRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginBottom: 12 },
-  countRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, marginTop: 4, marginBottom: 10 },
-  count: { fontSize: 13, fontWeight: '600' },
-  offline: { paddingHorizontal: 16, marginBottom: 10, fontSize: 12.5, lineHeight: 17 },
+  aiCard: { marginHorizontal: 20, marginBottom: 16, padding: 20, borderRadius: radius.xl, gap: 8 },
+  aiTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  aiPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill },
+  aiPillText: { fontSize: 11.5, fontFamily: F[700] },
+  aiStat: { fontSize: 13, fontFamily: F[700] },
+  aiTitle: { fontSize: 22, lineHeight: 27, fontFamily: F[800], letterSpacing: -0.4 },
+  aiSub: { fontSize: 13.5, lineHeight: 19, opacity: 0.75 },
+  aiBtn: { marginTop: 8, alignSelf: 'flex-start' },
+  sortRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, marginBottom: 14 },
+  countRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, marginTop: 4, marginBottom: 12 },
+  sectionTitle: { fontSize: 20, fontFamily: F[800], letterSpacing: -0.3 },
+  count: { fontSize: 13, fontFamily: F[600] },
+  offline: { paddingHorizontal: 20, marginBottom: 10, fontSize: 12.5, lineHeight: 17 },
 });

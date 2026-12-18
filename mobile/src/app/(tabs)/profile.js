@@ -1,11 +1,13 @@
-// Career profile: the context every AI agent uses. Stored only on-device.
+// Career profile: the context every AI agent uses. Cached on-device; synced to the account when signed in.
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
+import { useTabBarSpace } from '../../components/TabBar';
 import { API_URL } from '../../api/client';
 import { Button, Card, Chip, SectionTitle, Tag } from '../../components/ui';
-import { radius, useTheme } from '../../theme';
+import { radius, useTheme, F } from '../../theme';
 import { haptic, toast } from '../../components/motion';
 
 const LEVELS = ['Student', 'Junior', 'Mid-level', 'Senior', 'Lead'];
@@ -28,11 +30,18 @@ const SAMPLE = {
 export default function Profile() {
   const t = useTheme();
   const { profile, setProfile, clearMatches } = useApp();
+  const { signedIn } = useAuth();
+  const tabSpace = useTabBarSpace();
   const [draft, setDraft] = useState(profile);
   const [skillInput, setSkillInput] = useState('');
   const [server, setServer] = useState({ state: 'checking' });
 
-  useEffect(() => setDraft(profile), [profile]);
+  // Reset the form when the saved profile changes (e.g. after sync).
+  const [prevProfile, setPrevProfile] = useState(profile);
+  if (profile !== prevProfile) {
+    setPrevProfile(profile);
+    setDraft(profile);
+  }
 
   useEffect(() => {
     fetch(`${API_URL}/api/health`)
@@ -75,11 +84,11 @@ export default function Profile() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
-        <Card style={[styles.intro, { backgroundColor: t.primarySoft, borderColor: t.primarySoft }]}>
-          <Ionicons name="sparkles" size={20} color={t.primary} />
+      <ScrollView contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: tabSpace + 12 }} keyboardShouldPersistTaps="handled">
+        <Card style={[styles.intro, { backgroundColor: t.accentSoft, borderColor: t.accentSoft }]}>
+          <Ionicons name="sparkles" size={20} color={t.accent} />
           <Text style={{ color: t.text, flex: 1, lineHeight: 20, fontSize: 13.5 }}>
-            Your profile powers match scores, resume tailoring, interview prep and the Copilot. It stays on this device and is only sent to the AI when you use an AI feature.
+            Your profile powers match scores, resume tailoring, interview prep and the Copilot. {signedIn ? 'It syncs to your account' : 'As a guest it stays on this device'}, and it is only sent to the AI when you use an AI feature.
           </Text>
         </Card>
 
@@ -122,12 +131,12 @@ export default function Profile() {
         <Card style={{ gap: 10 }}>
           <SectionTitle icon="document-text-outline">Resume</SectionTitle>
           <Text style={{ color: t.textMuted, fontSize: 13, lineHeight: 18 }}>
-            Paste your resume text (education, projects, experience). The AI only uses what's here — it won't invent experience.
+            Paste your resume text (education, projects, experience). The AI only uses what&apos;s here — it won&apos;t invent experience.
           </Text>
           {field('', 'resume', { multiline: true, placeholder: 'Paste resume text…', textAlignVertical: 'top' })}
         </Card>
 
-        <Button variant="ai" icon="checkmark-circle" title="Save profile" onPress={save} />
+        <Button icon="checkmark-circle" title="Save profile" onPress={save} />
         <Button variant="ghost" icon="flask-outline" title="Fill with a sample profile (demo)" onPress={() => setDraft(SAMPLE)} />
 
         <Card style={{ gap: 8 }}>
@@ -136,14 +145,14 @@ export default function Profile() {
           {server.state === 'checking' && <Tag label="Checking…" />}
           {server.state === 'offline' && (
             <Text style={{ color: t.danger, fontSize: 13, lineHeight: 18 }}>
-              Offline — AI features need the API server. Run "npm run dev" in the server folder and check EXPO_PUBLIC_API_URL.
+              Offline — AI features need the API server. Run &quot;npm run dev&quot; in the server folder and check EXPO_PUBLIC_API_URL.
             </Text>
           )}
           {server.state === 'online' && (
             <View style={styles.wrap}>
               <Tag label="Online" />
               <Tag label={`Model: ${server.model}`} />
-              <Tag label={server.liveJobs ? 'Live jobs' : 'Sample jobs'} />
+              <Tag label={server.liveJobs ? `${server.jobCount} live jobs` : 'Sample jobs'} />
             </View>
           )}
         </Card>
@@ -154,7 +163,7 @@ export default function Profile() {
 
 const styles = StyleSheet.create({
   intro: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
-  label: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
+  label: { fontSize: 12, fontFamily: F[700], textTransform: 'uppercase', letterSpacing: 0.5 },
   input: { borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15 },
   multiline: { minHeight: 160 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

@@ -8,10 +8,12 @@ import JobCard from '../../components/JobCard';
 import { Button, Chip, EmptyState } from '../../components/ui';
 import { AnimatedNumber, haptic, toast } from '../../components/motion';
 import Animated, { FadeOut } from 'react-native-reanimated';
-import { radius, useTheme } from '../../theme';
+import { radius, useTheme, F } from '../../theme';
+import { useTabBarSpace } from '../../components/TabBar';
 
 export default function Tracker() {
   const t = useTheme();
+  const tabSpace = useTabBarSpace();
   const { tracker, setStatus, removeJob, matches } = useApp();
   const [filter, setFilter] = useState('all');
 
@@ -50,13 +52,13 @@ export default function Tracker() {
     <FlatList
       data={visible}
       keyExtractor={(e) => e.job.id}
-      contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }}
+      contentContainerStyle={{ padding: 20, gap: 12, paddingBottom: tabSpace + 12 }}
       ListHeaderComponent={
         <View style={{ gap: 14, marginBottom: 2 }}>
           <View style={styles.stats}>
             {STATUSES.slice(0, 4).map((s) => (
               <View key={s.key} style={[styles.stat, { backgroundColor: t.surface, borderColor: t.border }]}>
-                <Ionicons name={s.icon} size={18} color={t.primary} />
+                <Ionicons name={s.icon} size={18} color={t.accent} />
                 <AnimatedNumber value={counts[s.key] || 0} size={20} />
                 <Text style={[styles.statLabel, { color: t.textMuted }]}>{s.label}</Text>
               </View>
@@ -106,7 +108,7 @@ export default function Tracker() {
                         }}
                         style={[styles.statusBtn, { backgroundColor: active ? t.primary : t.surfaceAlt }]}
                       >
-                        <Text style={{ color: active ? '#fff' : t.textMuted, fontSize: 11.5, fontWeight: '700' }}>{s.label}</Text>
+                        <Text style={{ color: active ? t.onPrimary : t.textMuted, fontSize: 11.5, fontFamily: F[700] }}>{s.label}</Text>
                       </Pressable>
                     );
                   })}
@@ -126,8 +128,8 @@ export default function Tracker() {
 const styles = StyleSheet.create({
   stats: { flexDirection: 'row', gap: 8 },
   stat: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: radius.md, borderWidth: 1, gap: 2 },
-  statNum: { fontSize: 20, fontWeight: '900' },
-  statLabel: { fontSize: 11.5, fontWeight: '600' },
+  statNum: { fontSize: 20, fontFamily: F[800] },
+  statLabel: { fontSize: 11.5, fontFamily: F[600] },
   note: { flexDirection: 'row', gap: 6, padding: 10, borderRadius: radius.sm, alignItems: 'flex-start' },
   divider: { height: 1 },
   statusRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },

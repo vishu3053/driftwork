@@ -16,6 +16,7 @@ const NumberFlow = memo(
     fontSize = NUMBER_FLOW_FONT_SIZE,
     color = "#fff",
     fontWeight = "600",
+    fontFamily, // Driftwork: custom font support
     style,
   }) => {
     const safeValue = Number.isFinite(value) ? value : 0;
@@ -67,7 +68,7 @@ const NumberFlow = memo(
       enter: enteredDecFrom > 0 && i >= enteredDecFrom,
     }));
 
-    const glyphProps = { fontSize, color, fontWeight };
+    const glyphProps = { fontSize, color, fontWeight, fontFamily };
 
     return (
       <View style={[styles.row, style]}>

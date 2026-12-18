@@ -1,80 +1,99 @@
-// Driftwork API server: job feed + AI agent endpoints.
+// Driftwork API server: accounts, job feed, user data sync and AI agents.
 // The Claude API key lives here, never in the mobile app.
-import express from "express";
-import cors from "cors";
-import { getAllJobs, getCategories, getJobById, searchJobs } from "./jobs.js";
-import { matchJobs, tailorResume, interviewPrep } from "./ai/features.js";
-import { runCopilot } from "./ai/agent.js";
-import { MODEL, toAIError, AIError } from "./ai/claude.js";
+import express from 'express';
+import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
+import { getAllJobs, getCategories, getJobById, getSourceStatus, searchJobs } from './jobs.js';
+import { matchJobs, tailorResume, interviewPrep } from './ai/features.js';
+import { runCopilot } from './ai/agent.js';
+import { MODEL, toAIError, AIError } from './ai/claude.js';
+import { HttpError, deleteUser, login, requireAuth, signup } from './auth.js';
+import { deleteTrackerEntry, getProfile, getTracker, mergeTracker, saveProfile, upsertTrackerEntry } from './userData.js';
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(cors());
-app.use(express.json({ limit: "200kb" }));
+app.use(express.json({ limit: '200kb' }));
 
 // Wraps async handlers so errors become clean JSON responses.
 const handle = (fn) => async (req, res) => {
   try {
     res.json(await fn(req, res));
   } catch (err) {
-    const e = err instanceof AIError ? err : toAIError(err);
+    const e = err instanceof HttpError || err instanceof AIError ? err : toAIError(err);
     console.error(`[${req.method} ${req.path}]`, err.message);
     res.status(e.status || 500).json({ error: e.message });
   }
 };
 
-app.get("/api/health", handle(async () => {
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false,
+  message: { error: 'Too many attempts. Please wait a few minutes and try again.' } });
+const aiLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 60, standardHeaders: 'draft-8', legacyHeaders: false,
+  keyGenerator: (req) => `user-${req.user?.id}`,
+  message: { error: 'You have reached the hourly AI limit. Try again later.' } });
+
+// ---------- Health ----------
+app.get('/api/health', handle(async () => {
   const { live, jobs } = await getAllJobs();
   return { ok: true, model: MODEL, liveJobs: live, jobCount: jobs.length };
 }));
 
-app.get("/api/jobs", handle(async (req) => {
-  const { q, category, jobType, location, minSalary, limit } = req.query;
+// ---------- Auth ----------
+app.post('/api/auth/signup', authLimiter, handle((req) => signup(req.body || {})));
+app.post('/api/auth/login', authLimiter, handle((req) => login(req.body || {})));
+app.get('/api/me', requireAuth, handle((req) => ({ user: req.user })));
+app.delete('/api/me', requireAuth, handle((req) => {
+  deleteUser(req.user.id);
+  return { ok: true };
+}));
+
+// ---------- User data (synced across devices) ----------
+app.get('/api/me/profile', requireAuth, handle((req) => getProfile(req.user.id)));
+app.put('/api/me/profile', requireAuth, handle((req) => saveProfile(req.user.id, req.body?.profile)));
+app.get('/api/me/tracker', requireAuth, handle((req) => ({ tracker: getTracker(req.user.id) })));
+app.post('/api/me/tracker/merge', requireAuth, handle((req) => ({ tracker: mergeTracker(req.user.id, req.body?.tracker) })));
+app.put('/api/me/tracker/:jobId', requireAuth, handle((req) => ({ entry: upsertTrackerEntry(req.user.id, req.params.jobId, req.body || {}) })));
+app.delete('/api/me/tracker/:jobId', requireAuth, handle((req) => {
+  deleteTrackerEntry(req.user.id, req.params.jobId);
+  return { ok: true };
+}));
+
+// ---------- Jobs (public) ----------
+app.get('/api/jobs', handle(async (req) => {
+  const { q, category, jobType, location, minSalary, source, limit } = req.query;
   const jobs = await searchJobs({
     query: q,
     category,
     jobType,
     location,
+    source,
     minSalary: minSalary ? Number(minSalary) : undefined,
-    limit: limit ? Math.min(Number(limit), 150) : 100,
+    limit: limit ? Math.min(Number(limit), 200) : 80,
   });
   const { live } = await getAllJobs();
-  return { jobs, live, source: live ? "Remotive" : "Driftwork sample" };
+  return { jobs, live };
 }));
-
-app.get("/api/categories", handle(async () => ({ categories: await getCategories() })));
-
-app.get("/api/jobs/:id", handle(async (req) => {
+app.get('/api/categories', handle(async () => ({ categories: await getCategories() })));
+app.get('/api/sources', handle(() => getSourceStatus()));
+app.get('/api/jobs/:id', handle(async (req) => {
   const job = await getJobById(req.params.id);
-  if (!job) throw new AIError("Job not found", 404);
+  if (!job) throw new HttpError(404, 'Job not found');
   return { job };
 }));
 
-// Resolve jobs from ids so the client can't inject arbitrary job text.
+// ---------- AI (signed-in users only, to protect the API budget) ----------
 async function jobsFromIds(ids = []) {
   const jobs = (await Promise.all(ids.slice(0, 12).map(getJobById))).filter(Boolean);
-  if (!jobs.length) throw new AIError("No valid jobs provided", 400);
+  if (!jobs.length) throw new HttpError(400, 'No valid jobs provided');
   return jobs;
 }
-
-app.post("/api/ai/match", handle(async (req) => {
-  const jobs = await jobsFromIds(req.body.jobIds);
-  return { matches: await matchJobs(req.body.profile, jobs) };
-}));
-
-app.post("/api/ai/tailor", handle(async (req) => {
-  const [job] = await jobsFromIds([req.body.jobId]);
-  return { result: await tailorResume(req.body.profile, job) };
-}));
-
-app.post("/api/ai/interview", handle(async (req) => {
-  const [job] = await jobsFromIds([req.body.jobId]);
-  return { result: await interviewPrep(req.body.profile, job) };
-}));
-
-app.post("/api/agent/chat", handle(async (req) => runCopilot({ history: req.body.history, profile: req.body.profile })));
+app.post('/api/ai/match', requireAuth, aiLimiter, handle(async (req) => ({ matches: await matchJobs(req.body.profile, await jobsFromIds(req.body.jobIds)) })));
+app.post('/api/ai/tailor', requireAuth, aiLimiter, handle(async (req) => ({ result: await tailorResume(req.body.profile, (await jobsFromIds([req.body.jobId]))[0]) })));
+app.post('/api/ai/interview', requireAuth, aiLimiter, handle(async (req) => ({ result: await interviewPrep(req.body.profile, (await jobsFromIds([req.body.jobId]))[0]) })));
+app.post('/api/agent/chat', requireAuth, aiLimiter, handle((req) => runCopilot({ history: req.body.history, profile: req.body.profile })));
 
 const PORT = Number(process.env.PORT) || 4000;
-app.listen(PORT, "0.0.0.0", () => {
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`Driftwork API running on http://localhost:${PORT} (model: ${MODEL})`);
   getAllJobs(); // warm the job cache
 });

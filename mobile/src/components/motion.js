@@ -14,7 +14,7 @@ import { CircularProgress } from './rx/organisms/circular-progress';
 import { NumberFlow } from './rx/molecules/number-flow';
 import { Shimmer } from './rx/molecules/Shimmer/Shimmer';
 import { toast } from './rx/molecules/Toast';
-import { radius, useTheme } from '../theme';
+import { radius, useTheme, F } from '../theme';
 import { scoreColor } from '../utils/format';
 
 export const haptic = {
@@ -35,7 +35,7 @@ export function BookmarkButton({ saved, onToggle, job, size = 22 }) {
   const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
   const press = () => {
-    scale.value = withSequence(withSpring(1.4, { damping: 6, stiffness: 400 }), withSpring(1, { damping: 10 }));
+    scale.set(withSequence(withSpring(1.4, { damping: 6, stiffness: 400 }), withSpring(1, { damping: 10 })));
     haptic.light();
     onToggle(job);
     if (saved) toast('Removed from tracker', { description: job.title });
@@ -68,15 +68,15 @@ export function ScoreRing({ score, size = 76, stroke = 7 }) {
       outerCircleColor={t.surfaceAlt}
       progressCircleColor={color}
       backgroundColor={t.surface}
-      renderIcon={() => <NumberFlow value={score} fontSize={size * 0.3} color={color} fontWeight="900" />}
+      renderIcon={() => <NumberFlow value={score} fontSize={size * 0.3} color={color} fontFamily={F[800]} />}
     />
   );
 }
 
 /** Rolling animated number. */
-export function AnimatedNumber({ value, size = 20, color, weight = '900' }) {
+export function AnimatedNumber({ value, size = 20, color }) {
   const t = useTheme();
-  return <NumberFlow value={value} fontSize={size} color={color || t.text} fontWeight={weight} />;
+  return <NumberFlow value={value} fontSize={size} color={color || t.text} fontFamily={F[800]} />;
 }
 
 /** Skeleton placeholder shaped like a JobCard. */
@@ -113,7 +113,7 @@ export function AIPill({ label = 'AI' }) {
   return (
     <View style={[styles.pill, { backgroundColor: t.accentSoft }]}>
       <Ionicons name="sparkles" size={11} color={t.accent} />
-      <Text style={{ color: t.accent, fontSize: 11, fontWeight: '800' }}>{label}</Text>
+      <Text style={{ color: t.accent, fontSize: 11, fontFamily: F[800] }}>{label}</Text>
     </View>
   );
 }

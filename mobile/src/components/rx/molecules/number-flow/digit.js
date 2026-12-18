@@ -19,7 +19,7 @@ import { styles } from "./styles";
 const AnimatedText = Animated.createAnimatedComponent(Text);
 
 const Digit = memo(
-  ({ value, place, active, enter, fontSize, color, fontWeight }) => {
+  ({ value, place, active, enter, fontSize, color, fontWeight, fontFamily }) => {
     const target = Math.floor(value / place) % 10;
 
     const fullWidth = fontSize * DIGIT_WIDTH_RATIO;
@@ -40,8 +40,8 @@ const Digit = memo(
       return { width: fullWidth * p, opacity: p };
     });
     const textStyle = useMemo(
-      () => ({ fontSize, color, fontWeight, lineHeight: height }),
-      [fontSize, color, fontWeight, height],
+      () => ({ fontSize, color, fontWeight, fontFamily, lineHeight: height }),
+      [fontSize, color, fontWeight, fontFamily, height],
     );
 
     return (

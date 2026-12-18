@@ -1,138 +1,180 @@
-// Job data layer: fetches live remote jobs from the public Remotive API,
-// normalizes them into Driftwork's own shape, caches them, and falls back to
-// bundled sample data when the network (or the API) is unavailable.
-//
-// Remotive's API terms: credit Remotive as the source, link back to the
-// listing URL, and fetch at most a few times a day. We cache for 6 hours and
-// every normalized job carries `source` + `url` so the app can attribute it.
+// Job service: refreshes each source on its own schedule, stores the results in
+// SQLite, de-duplicates across sources, and serves search + market stats.
+// Falls back to bundled sample jobs if every source is unreachable.
+import { readFileSync } from 'node:fs';
+import { db, transaction } from './db.js';
+import { SOURCES } from './sources.js';
 
-import { readFileSync } from "node:fs";
+const seedJobs = JSON.parse(readFileSync(new URL('./data/seedJobs.json', import.meta.url), 'utf8')).map((job) => ({
+  ...job,
+  source: 'Driftwork sample',
+  companyLogo: null,
+}));
 
-const seedJobs = JSON.parse(
-  readFileSync(new URL("./data/seedJobs.json", import.meta.url), "utf8"),
-).map((job) => ({ ...job, source: "Driftwork sample", companyLogo: null }));
+const USE_LIVE = process.env.USE_LIVE_JOBS !== 'false';
+const MAX_AGE_DAYS = 45;
+const RETRY_AFTER_FAIL_MS = 30 * 60 * 1000;
 
-const REMOTIVE_URL = "https://remotive.com/api/remote-jobs";
-const CACHE_MS = 6 * 60 * 60 * 1000;
-const USE_LIVE = process.env.USE_LIVE_JOBS !== "false";
+let memory = null; // { jobs, live, sources } rebuilt after each refresh
+let refreshing = null;
 
-let cache = { jobs: seedJobs, fetchedAt: 0, live: false };
+const getSourceRow = db.prepare('SELECT * FROM sources WHERE name = ?');
+const setSourceRow = db.prepare(
+  `INSERT INTO sources (name, fetched_at, ok, count, error) VALUES (?, ?, ?, ?, ?)
+   ON CONFLICT(name) DO UPDATE SET fetched_at = excluded.fetched_at, ok = excluded.ok, count = excluded.count, error = excluded.error`,
+);
 
-function stripHtml(html = "") {
-  return html
-    .replace(/<\s*br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|li|h\d|div)>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "- ")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#39;|&rsquo;/g, "'")
-    .replace(/&quot;|&ldquo;|&rdquo;/g, '"')
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+function isDue(source) {
+  const row = getSourceRow.get(source.name);
+  if (!row) return true;
+  const wait = row.ok ? source.everyHours * 3600 * 1000 : RETRY_AFTER_FAIL_MS;
+  return Date.now() - row.fetched_at > wait;
 }
 
-// Best-effort parse of free-text salaries like "$100k - $130k" or "80,000 USD".
-function parseSalary(text = "") {
-  const nums = [...text.replace(/,/g, "").matchAll(/(\d+(?:\.\d+)?)\s*(k)?/gi)]
-    .map(([, n, k]) => Number(n) * (k ? 1000 : 1))
-    .filter((n) => n >= 1000);
-  if (!nums.length) return { salaryMin: null, salaryMax: null };
-  return { salaryMin: Math.min(...nums), salaryMax: Math.max(...nums) };
+async function refreshSource(source) {
+  try {
+    const jobs = (await source.fetch()).filter((j) => j.id && j.title && j.company && j.url);
+    if (!jobs.length) throw new Error('no jobs returned');
+    const now = Date.now();
+    transaction(() => {
+      db.prepare('DELETE FROM jobs WHERE source = ?').run(source.name);
+      const insert = db.prepare(
+        'INSERT OR REPLACE INTO jobs (id, source, data, published_at, fetched_at) VALUES (?, ?, ?, ?, ?)',
+      );
+      for (const job of jobs) {
+        const full = { ...job, description: job.description.slice(0, 8000), source: source.name };
+        insert.run(job.id, source.name, JSON.stringify(full), job.publishedAt, now);
+      }
+      setSourceRow.run(source.name, now, 1, jobs.length, null);
+    });
+    console.log(`[jobs] ${source.name}: ${jobs.length} jobs`);
+  } catch (err) {
+    setSourceRow.run(source.name, Date.now(), 0, 0, String(err.message).slice(0, 200));
+    console.warn(`[jobs] ${source.name} failed: ${err.message}`);
+  }
 }
 
-function normalizeRemotive(job) {
-  return {
-    id: `rm-${job.id}`,
-    title: job.title,
-    company: job.company_name,
-    companyLogo: job.company_logo || null,
-    category: job.category,
-    jobType: job.job_type || "full_time",
-    location: job.candidate_required_location || "Worldwide",
-    salary: job.salary || "",
-    ...parseSalary(job.salary),
-    tags: (job.tags || []).map((t) => String(t).toLowerCase()).slice(0, 8),
-    publishedAt: job.publication_date,
-    url: job.url,
-    description: stripHtml(job.description).slice(0, 6000),
-    source: "Remotive",
-  };
+const dedupeKey = (j) =>
+  `${j.title}|${j.company}`.toLowerCase().replace(/\(.*?\)|[^a-z0-9|]+/g, '');
+
+function rebuildMemory() {
+  const cutoff = new Date(Date.now() - MAX_AGE_DAYS * 86400000).toISOString();
+  const rows = db.prepare('SELECT data FROM jobs WHERE published_at >= ? ORDER BY published_at DESC').all(cutoff);
+  const seen = new Set();
+  const jobs = [];
+  for (const { data } of rows) {
+    const job = JSON.parse(data);
+    const key = dedupeKey(job);
+    if (seen.has(key)) continue; // the same job posted on several boards
+    seen.add(key);
+    jobs.push(job);
+  }
+  const sources = db.prepare('SELECT name, fetched_at, ok, count, error FROM sources').all();
+  memory = jobs.length ? { jobs, live: true, sources } : { jobs: seedJobs, live: false, sources };
+}
+
+/** Refreshes any sources that are due (in parallel), then rebuilds the in-memory index. */
+export function refreshJobs({ force = false } = {}) {
+  if (!USE_LIVE) {
+    memory = { jobs: seedJobs, live: false, sources: [] };
+    return Promise.resolve(memory);
+  }
+  if (refreshing) return refreshing;
+  const due = SOURCES.filter((s) => force || isDue(s));
+  if (!due.length && memory) return Promise.resolve(memory);
+  refreshing = Promise.all(due.map(refreshSource))
+    .then(() => {
+      rebuildMemory();
+      return memory;
+    })
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
 }
 
 export async function getAllJobs() {
-  const fresh = Date.now() - cache.fetchedAt < CACHE_MS;
-  if (!USE_LIVE || fresh) return cache;
-  try {
-    const res = await fetch(REMOTIVE_URL, {
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!res.ok) throw new Error(`Remotive responded ${res.status}`);
-    const data = await res.json();
-    const jobs = (data.jobs || []).map(normalizeRemotive);
-    if (!jobs.length) throw new Error("Remotive returned no jobs");
-    cache = { jobs, fetchedAt: Date.now(), live: true };
-    console.log(`[jobs] loaded ${jobs.length} live jobs from Remotive`);
-  } catch (err) {
-    console.warn(`[jobs] live fetch failed, using sample data: ${err.message}`);
-    // Don't hammer the API: back off for 30 minutes before retrying.
-    cache = { jobs: seedJobs, fetchedAt: Date.now() - CACHE_MS + 30 * 60 * 1000, live: false };
+  if (!memory) {
+    rebuildMemory(); // serve what's cached in the DB immediately
+    if (!memory.live) await refreshJobs(); // first run: wait for the first fetch
+    else refreshJobs(); // otherwise refresh in the background
+  } else {
+    refreshJobs(); // no-op unless a source is due
   }
-  return cache;
+  return memory;
 }
 
 export async function getJobById(id) {
   const { jobs } = await getAllJobs();
-  return jobs.find((j) => j.id === id) || seedJobs.find((j) => j.id === id) || null;
+  const hit = jobs.find((j) => j.id === id);
+  if (hit) return hit;
+  const row = db.prepare('SELECT data FROM jobs WHERE id = ?').get(id);
+  return row ? JSON.parse(row.data) : seedJobs.find((j) => j.id === id) || null;
 }
 
 /**
- * Filter + search. Every filter is optional.
  * @param {{query?: string, category?: string, jobType?: string, location?: string,
- *          minSalary?: number, limit?: number}} filters
+ *          minSalary?: number, source?: string, limit?: number}} filters
  */
 export async function searchJobs(filters = {}) {
   const { jobs } = await getAllJobs();
-  const q = (filters.query || "").toLowerCase().trim();
-  const terms = q.split(/\s+/).filter(Boolean);
+  const terms = (filters.query || '').toLowerCase().split(/\s+/).filter(Boolean);
 
-  let results = jobs.filter((job) => {
+  const results = jobs.filter((job) => {
     if (filters.category && job.category !== filters.category) return false;
     if (filters.jobType && job.jobType !== filters.jobType) return false;
+    if (filters.source && job.source !== filters.source) return false;
     if (filters.location) {
       const loc = job.location.toLowerCase();
       const wanted = filters.location.toLowerCase();
-      if (!loc.includes(wanted) && !loc.includes("worldwide") && !loc.includes("anywhere")) {
-        return false;
-      }
+      if (!loc.includes(wanted) && !/worldwide|anywhere|global/.test(loc)) return false;
     }
     if (filters.minSalary && (job.salaryMax || 0) < filters.minSalary) return false;
     if (!terms.length) return true;
-    const haystack = `${job.title} ${job.company} ${job.category} ${job.tags.join(" ")} ${job.description}`.toLowerCase();
-    return terms.every((t) => haystack.includes(t));
+    const hay = `${job.title} ${job.company} ${job.category} ${job.tags.join(' ')} ${job.description}`.toLowerCase();
+    return terms.every((t) => hay.includes(t));
   });
 
-  // Rank: title matches first, then newest.
   results.sort((a, b) => {
     const at = terms.some((t) => a.title.toLowerCase().includes(t)) ? 1 : 0;
     const bt = terms.some((t) => b.title.toLowerCase().includes(t)) ? 1 : 0;
     if (at !== bt) return bt - at;
-    return new Date(b.publishedAt) - new Date(a.publishedAt);
+    return b.publishedAt.localeCompare(a.publishedAt);
   });
 
-  return results.slice(0, filters.limit || 50);
+  return results.slice(0, filters.limit || 60);
 }
 
 export async function getCategories() {
   const { jobs } = await getAllJobs();
-  return [...new Set(jobs.map((j) => j.category))].sort();
+  const counts = {};
+  for (const j of jobs) counts[j.category] = (counts[j.category] || 0) + 1;
+  return Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, count]) => ({ name, count }));
 }
 
-// Aggregate stats the AI agent can use to talk about the market.
-export async function getMarketInsights(query = "") {
-  const matches = await searchJobs({ query, limit: 500 });
+export async function getSourceStatus() {
+  const { sources, live, jobs } = await getAllJobs();
+  return {
+    live,
+    total: jobs.length,
+    sources: SOURCES.map((s) => {
+      const row = sources.find((r) => r.name === s.name);
+      return {
+        name: s.name,
+        site: s.site,
+        ok: row ? !!row.ok : null,
+        count: row?.count || 0,
+        lastFetched: row?.fetched_at || null,
+        error: row?.error || null,
+      };
+    }),
+  };
+}
+
+export async function getMarketInsights(query = '') {
+  const matches = await searchJobs({ query, limit: 2000 });
   const tagCounts = {};
   for (const job of matches) for (const t of job.tags) tagCounts[t] = (tagCounts[t] || 0) + 1;
   const salaries = matches.filter((j) => j.salaryMin && j.salaryMax);
@@ -142,10 +184,16 @@ export async function getMarketInsights(query = "") {
   return {
     query,
     totalOpenings: matches.length,
-    topSkills: Object.entries(tagCounts).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([skill, count]) => ({ skill, count })),
-    averageSalaryMin: avg(salaries.map((j) => j.salaryMin)),
-    averageSalaryMax: avg(salaries.map((j) => j.salaryMax)),
+    topSkills: Object.entries(tagCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([skill, count]) => ({ skill, count })),
+    averageSalaryMinUSD: avg(salaries.map((j) => j.salaryMin)),
+    averageSalaryMaxUSD: avg(salaries.map((j) => j.salaryMax)),
     jobsWithSalaryInfo: salaries.length,
-    topLocations: Object.entries(locations).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([location, count]) => ({ location, count })),
+    topLocations: Object.entries(locations)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([location, count]) => ({ location, count })),
   };
 }

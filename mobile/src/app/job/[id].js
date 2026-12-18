@@ -8,7 +8,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { ai, fetchJob } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import { Button, Card, CompanyLogo, EmptyState, ErrorBox, MatchBadge, RichText, SectionTitle, Tag } from '../../components/ui';
-import { radius, useTheme } from '../../theme';
+import { radius, useTheme, F } from '../../theme';
+import { useRequireAccount } from '../../hooks';
 import { jobTypeLabel, timeAgo } from '../../utils/format';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { ScoreRing, haptic, toast } from '../../components/motion';
@@ -17,6 +18,7 @@ import { ShimmerWaveText } from '../../components/rx/base/shimmer-wave-text';
 
 export default function JobDetails() {
   const t = useTheme();
+  const requireAccount = useRequireAccount();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams();
   const { profile, profileComplete, isSaved, toggleSave, matches, addMatches, tracker } = useApp();
@@ -49,6 +51,7 @@ export default function JobDetails() {
   const runTool = async (name) => {
     setTool(name);
     setError('');
+    if (!requireAccount()) return;
     if (!profileComplete) return;
     if (name === 'fit' && match) return;
     if (name !== 'fit' && results[name]) return;
@@ -126,8 +129,8 @@ export default function JobDetails() {
             }
             style={styles.askRow}
           >
-            <Ionicons name="chatbubble-ellipses-outline" size={16} color={t.primary} />
-            <Text style={{ color: t.primary, fontWeight: '700', fontSize: 13.5 }}>Ask Copilot about this job</Text>
+            <Ionicons name="chatbubble-ellipses-outline" size={16} color={t.accent} />
+            <Text style={{ color: t.accent, fontFamily: F[700], fontSize: 13.5 }}>Ask Copilot about this job</Text>
           </Pressable>
 
           {tool && !profileComplete && (
@@ -181,7 +184,7 @@ export default function JobDetails() {
         />
         <Button
           icon="open-outline"
-          title={job.source === 'Remotive' ? 'Apply on Remotive' : 'Apply'}
+          title={job.source && !job.source.startsWith('Driftwork') ? `Apply on ${job.source}` : 'Apply'}
           onPress={() => WebBrowser.openBrowserAsync(job.url)}
           style={{ flex: 1.6 }}
         />
@@ -195,7 +198,7 @@ function Pill({ icon, text }) {
   return (
     <View style={[styles.pill, { backgroundColor: t.surfaceAlt }]}>
       <Ionicons name={icon} size={13} color={t.textMuted} />
-      <Text style={{ color: t.text, fontSize: 12.5, fontWeight: '600' }}>{text}</Text>
+      <Text style={{ color: t.text, fontSize: 12.5, fontFamily: F[600] }}>{text}</Text>
     </View>
   );
 }
@@ -205,10 +208,10 @@ function ToolButton({ icon, label, active, onPress }) {
   return (
     <Pressable
       onPress={onPress}
-      style={[styles.toolBtn, { backgroundColor: active ? t.primary : t.primarySoft }]}
+      style={[styles.toolBtn, { backgroundColor: active ? t.highlight : t.surfaceAlt }]}
     >
-      <Ionicons name={icon} size={20} color={active ? '#fff' : t.primary} />
-      <Text style={{ color: active ? '#fff' : t.primary, fontWeight: '700', fontSize: 12.5, textAlign: 'center' }}>{label}</Text>
+      <Ionicons name={icon} size={20} color={active ? t.onHighlight : t.text} />
+      <Text style={{ color: active ? t.onHighlight : t.text, fontFamily: F[700], fontSize: 12.5, textAlign: 'center' }}>{label}</Text>
     </Pressable>
   );
 }
@@ -220,7 +223,7 @@ function FitResult({ match }) {
       <View style={styles.scoreRow}>
         <ScoreRing score={match.score} />
         <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ color: t.text, fontWeight: '800', fontSize: 17, textTransform: 'capitalize' }}>{match.verdict} fit</Text>
+          <Text style={{ color: t.text, fontFamily: F[800], fontSize: 17, textTransform: 'capitalize' }}>{match.verdict} fit</Text>
           <Text style={{ color: t.textMuted, fontSize: 13 }}>Match score vs. your profile</Text>
         </View>
       </View>
@@ -248,7 +251,7 @@ function TailorResult({ data, onCopy }) {
   return (
     <View style={{ gap: 10 }}>
       <Text style={[styles.subhead, { color: t.textMuted }]}>Headline</Text>
-      <Text style={{ color: t.text, fontWeight: '700', fontSize: 15 }}>{data.headline}</Text>
+      <Text style={{ color: t.text, fontFamily: F[700], fontSize: 15 }}>{data.headline}</Text>
       <Text style={[styles.subhead, { color: t.textMuted }]}>Summary</Text>
       <Text style={{ color: t.text, lineHeight: 21 }}>{data.summary}</Text>
       <Text style={[styles.subhead, { color: t.textMuted }]}>Resume bullet points</Text>
@@ -290,19 +293,19 @@ function InterviewResult({ data }) {
           <AccordionItem key={i} value={`q${i}`} pop>
             <AccordionTrigger>
               <View style={{ flexDirection: 'row', gap: 8, flex: 1, paddingRight: 8 }}>
-                <Text style={{ color: t.accent, fontWeight: '800' }}>Q{i + 1}</Text>
-                <Text style={{ color: t.text, fontWeight: '700', flex: 1, lineHeight: 20 }}>{q.question}</Text>
+                <Text style={{ color: t.accent, fontFamily: F[800] }}>Q{i + 1}</Text>
+                <Text style={{ color: t.text, fontFamily: F[700], flex: 1, lineHeight: 20 }}>{q.question}</Text>
               </View>
             </AccordionTrigger>
             <AccordionContent>
               <View style={{ gap: 6 }}>
                 <Tag label={q.type} />
                 <Text style={{ color: t.textMuted, lineHeight: 19 }}>
-                  <Text style={{ fontWeight: '700' }}>Why they ask: </Text>
+                  <Text style={{ fontFamily: F[700] }}>Why they ask: </Text>
                   {q.whyTheyAsk}
                 </Text>
                 <Text style={{ color: t.text, lineHeight: 19 }}>
-                  <Text style={{ fontWeight: '700' }}>How to answer: </Text>
+                  <Text style={{ fontFamily: F[700] }}>How to answer: </Text>
                   {q.answerTips}
                 </Text>
               </View>
@@ -321,7 +324,7 @@ function InterviewResult({ data }) {
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: { alignItems: 'center', gap: 8, paddingVertical: 8 },
-  title: { fontSize: 22, fontWeight: '800', textAlign: 'center', lineHeight: 28 },
+  title: { fontSize: 22, fontFamily: F[800], textAlign: 'center', lineHeight: 28 },
   company: { fontSize: 14 },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginVertical: 4 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill },
@@ -329,7 +332,7 @@ const styles = StyleSheet.create({
   toolBtn: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 12, paddingHorizontal: 4, borderRadius: radius.md },
   askRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', paddingVertical: 2 },
   scoreRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  subhead: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 6 },
+  subhead: { fontSize: 12, fontFamily: F[800], textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 6 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   letter: { padding: 12, borderRadius: radius.md },
   source: { fontSize: 12, textAlign: 'center' },
@@ -350,7 +353,7 @@ function BusyText({ text }) {
     <ShimmerWaveText
       text={`${text}…`}
       textColor={t.textMuted}
-      textStyle={{ fontSize: 15, fontWeight: '700' }}
+      textStyle={{ fontSize: 15, fontFamily: F[700] }}
       containerStyle={{ paddingVertical: 6, alignSelf: 'flex-start' }}
       shimmerConfig={WAVE_SHIMMER}
       floatConfig={WAVE_FLOAT}

@@ -1,42 +1,31 @@
 import { Tabs } from 'expo-router';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { useTheme } from '../../theme';
+import { useTheme, F } from '../../theme';
 import { useApp } from '../../context/AppContext';
+import TabBar, { SettingsButton } from '../../components/TabBar';
 
 export default function TabLayout() {
   const t = useTheme();
   const { tracker } = useApp();
   const savedCount = Object.keys(tracker).length;
 
-  const icon = (name) => ({ color, focused }) => (
-    <Ionicons name={focused ? name : `${name}-outline`} size={24} color={color} />
-  );
-
   return (
     <Tabs
+      tabBar={(props) => <TabBar {...props} />}
       screenOptions={{
-        tabBarActiveTintColor: t.primary,
-        tabBarInactiveTintColor: t.textMuted,
-        tabBarStyle: { backgroundColor: t.surface, borderTopColor: t.border },
-        headerStyle: { backgroundColor: t.surface },
+        headerStyle: { backgroundColor: t.background },
         headerTintColor: t.text,
-        headerTitleStyle: { fontWeight: '800' },
+        headerTitleStyle: { fontFamily: F[800], fontSize: 22 },
+        headerTitleAlign: 'left',
         headerShadowVisible: false,
         sceneStyle: { backgroundColor: t.background },
+        headerRight: () => <SettingsButton />,
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Discover', headerShown: false, tabBarIcon: icon('compass') }} />
-      <Tabs.Screen name="copilot" options={{ title: 'Copilot', tabBarIcon: icon('sparkles') }} />
-      <Tabs.Screen
-        name="tracker"
-        options={{
-          title: 'Tracker',
-          tabBarIcon: icon('albums'),
-          tabBarBadge: savedCount || undefined,
-          tabBarBadgeStyle: { backgroundColor: t.accent, color: '#fff', fontSize: 11 },
-        }}
-      />
-      <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: icon('person-circle') }} />
+      <Tabs.Screen name="index" options={{ title: 'Discover', headerShown: false }} />
+      <Tabs.Screen name="copilot" options={{ title: 'Copilot' }} />
+      <Tabs.Screen name="tracker" options={{ title: 'Tracker', tabBarBadge: savedCount || undefined }} />
+      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
     </Tabs>
   );
 }
+

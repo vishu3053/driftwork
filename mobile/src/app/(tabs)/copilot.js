@@ -2,16 +2,16 @@
 // agent's steps (which tools it called and what it found), the jobs it
 // recommends, and any actions it took (like saving jobs to your tracker).
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Stack, useLocalSearchParams, router } from 'expo-router';
-import { useBottomTabBarHeight } from 'expo-router/tabs';
+import { SettingsButton, useTabBarSpace } from '../../components/TabBar';
+import { useRequireAccount } from '../../hooks';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { ai } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import JobCard from '../../components/JobCard';
 import { ErrorBox, RichText } from '../../components/ui';
-import { brand, radius, useTheme } from '../../theme';
+import { radius, useTheme, F } from '../../theme';
 import Animated, { FadeIn, FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { ShimmerWaveText } from '../../components/rx/base/shimmer-wave-text';
 import { Pressable as SpringPressable } from '../../components/rx/atoms/pressable';
@@ -41,7 +41,16 @@ const TOOL_ICONS = {
 
 export default function Copilot() {
   const t = useTheme();
-  const tabBarHeight = useBottomTabBarHeight();
+  const tabSpace = useTabBarSpace();
+  const requireAccount = useRequireAccount();
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardWillShow', () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardOpen(false));
+    const showA = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+    const hideA = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => [show, hide, showA, hideA].forEach((l) => l.remove());
+  }, []);
   const params = useLocalSearchParams();
   const { profile, chat, setChat, saveJob, isSaved, toggleSave } = useApp();
   const [input, setInput] = useState('');
@@ -49,17 +58,20 @@ export default function Copilot() {
   const [error, setError] = useState('');
   const listRef = useRef(null);
 
-  // Prefill from "Ask Copilot about this job".
+  // Prefill from "Ask Copilot about this job" (adjust state during render, then clear the param).
+  const [lastPrompt, setLastPrompt] = useState(null);
+  if (params.prompt && params.prompt !== lastPrompt) {
+    setLastPrompt(params.prompt);
+    setInput(String(params.prompt));
+  }
   useEffect(() => {
-    if (params.prompt) {
-      setInput(String(params.prompt));
-      router.setParams({ prompt: undefined });
-    }
+    if (params.prompt) router.setParams({ prompt: undefined });
   }, [params.prompt]);
 
   const send = async (text) => {
     const content = (text ?? input).trim();
     if (!content || thinking) return;
+    if (!requireAccount()) return;
     setInput('');
     setError('');
     const userMsg = { id: `${Date.now()}`, role: 'user', content };
@@ -100,16 +112,18 @@ export default function Copilot() {
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: t.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? tabBarHeight + 40 : 0}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
     >
       <Stack.Screen
         options={{
           headerRight: () =>
             chat.length ? (
               <Pressable onPress={() => setChat([])} style={{ paddingHorizontal: 16 }} hitSlop={8}>
-                <Text style={{ color: t.primary, fontWeight: '700' }}>New chat</Text>
+                <Text style={{ color: t.text, fontFamily: F[700] }}>New chat</Text>
               </Pressable>
-            ) : null,
+            ) : (
+              <SettingsButton />
+            ),
         }}
       />
       <FlatList
@@ -122,7 +136,7 @@ export default function Copilot() {
         renderItem={({ item }) =>
           item.role === 'user' ? (
             <Animated.View entering={FadeInUp.springify().damping(18)} style={[styles.userBubble, { backgroundColor: t.primary }]}>
-              <Text style={styles.userText}>{item.content}</Text>
+              <Text style={[styles.userText, { color: t.onPrimary }]}>{item.content}</Text>
             </Animated.View>
           ) : (
             <AssistantMessage message={item} isSaved={isSaved} toggleSave={toggleSave} />
@@ -136,7 +150,7 @@ export default function Copilot() {
                 <ShimmerWaveText
                   text="Researching jobs and market data…"
                   textColor={t.textMuted}
-                  textStyle={{ fontSize: 14, fontWeight: '600' }}
+                  textStyle={{ fontSize: 14, fontFamily: F[600] }}
                   shimmerConfig={WAVE_SHIMMER}
                   floatConfig={WAVE_FLOAT}
                   roundConfig={WAVE_ROUNDS}
@@ -147,7 +161,7 @@ export default function Copilot() {
           </View>
         }
       />
-      <View style={[styles.inputBar, { backgroundColor: t.surface, borderColor: t.border }]}>
+      <View style={[styles.inputBar, { backgroundColor: t.background, borderColor: t.border, paddingBottom: keyboardOpen ? 10 : tabSpace }]}>
         <TextInput
           value={input}
           onChangeText={setInput}
@@ -165,9 +179,9 @@ export default function Copilot() {
           style={{ opacity: !input.trim() || thinking ? 0.4 : 1 }}
           accessibilityLabel="Send"
         >
-          <LinearGradient colors={brand.gradient} style={styles.sendBtn}>
-            <Ionicons name="arrow-up" size={20} color="#fff" />
-          </LinearGradient>
+          <View style={[styles.sendBtn, { backgroundColor: t.highlight }]}>
+            <Ionicons name="arrow-up" size={20} color={t.onHighlight} />
+          </View>
         </SpringPressable>
       </View>
     </KeyboardAvoidingView>
@@ -179,13 +193,13 @@ function Welcome({ onPick }) {
   return (
     <View style={styles.welcome}>
       <Animated.View entering={FadeInDown.springify().damping(14)}>
-        <LinearGradient colors={brand.gradient} style={styles.welcomeIcon}>
-          <Ionicons name="sparkles" size={30} color="#fff" />
-        </LinearGradient>
+        <View style={[styles.welcomeIcon, { backgroundColor: t.highlight }]}>
+          <Ionicons name="sparkles" size={30} color={t.onHighlight} />
+        </View>
       </Animated.View>
       <Text style={[styles.welcomeTitle, { color: t.text }]}>Your AI career agent</Text>
       <Text style={[styles.welcomeSub, { color: t.textMuted }]}>
-        Copilot searches the live job board, reads postings, analyzes the market and can save jobs to your tracker — all grounded in real listings.
+        Copilot searches live listings from six job boards, reads postings, analyzes the market and can save jobs to your tracker — all grounded in real listings.
       </Text>
       <View style={{ gap: 8, width: '100%', marginTop: 8 }}>
         {SUGGESTIONS.map((s, i) => (
@@ -216,7 +230,7 @@ function AssistantMessage({ message, isSaved, toggleSave }) {
         <Pressable onPress={() => setShowSteps((s) => !s)} style={[styles.steps, { backgroundColor: t.accentSoft }]}>
           <View style={styles.stepsHeader}>
             <Ionicons name="git-network-outline" size={15} color={t.accent} />
-            <Text style={{ color: t.text, fontWeight: '700', fontSize: 13, flex: 1 }}>
+            <Text style={{ color: t.text, fontFamily: F[700], fontSize: 13, flex: 1 }}>
               Agent ran {steps.length} step{steps.length === 1 ? '' : 's'}
             </Text>
             <Ionicons name={showSteps ? 'chevron-up' : 'chevron-down'} size={15} color={t.textMuted} />
@@ -226,7 +240,7 @@ function AssistantMessage({ message, isSaved, toggleSave }) {
               <View key={i} style={styles.step}>
                 <Ionicons name={TOOL_ICONS[s.tool] || 'construct'} size={13} color={s.error ? t.danger : t.accent} />
                 <Text style={{ color: t.textMuted, fontSize: 12.5, flex: 1 }}>
-                  <Text style={{ fontWeight: '700', color: t.text }}>{s.tool}</Text> — {s.summary}
+                  <Text style={{ fontFamily: F[700], color: t.text }}>{s.tool}</Text> — {s.summary}
                 </Text>
               </View>
             ))}
@@ -250,7 +264,7 @@ function AssistantMessage({ message, isSaved, toggleSave }) {
 
 const styles = StyleSheet.create({
   userBubble: { alignSelf: 'flex-end', maxWidth: '85%', paddingHorizontal: 14, paddingVertical: 10, borderRadius: radius.lg, borderBottomRightRadius: 4 },
-  userText: { color: '#fff', fontSize: 15, lineHeight: 21 },
+  userText: { fontSize: 15, lineHeight: 21 },
   aiBubble: { padding: 14, borderRadius: radius.lg, borderTopLeftRadius: 4, borderWidth: 1 },
   steps: { padding: 10, borderRadius: radius.md, gap: 8 },
   stepsHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -259,10 +273,10 @@ const styles = StyleSheet.create({
   thinking: { flexDirection: 'row', gap: 10, alignItems: 'center', padding: 12, borderRadius: radius.md, borderWidth: 1 },
   inputBar: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, padding: 10, borderTopWidth: 1 },
   input: { flex: 1, borderRadius: 22, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 11, fontSize: 15, maxHeight: 120 },
-  sendBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  sendBtn: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   welcome: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 16 },
-  welcomeIcon: { width: 68, height: 68, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
-  welcomeTitle: { fontSize: 22, fontWeight: '800' },
+  welcomeIcon: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  welcomeTitle: { fontSize: 22, fontFamily: F[800] },
   welcomeSub: { fontSize: 14, textAlign: 'center', lineHeight: 20, maxWidth: 340 },
   suggestion: { flexDirection: 'row', gap: 10, alignItems: 'center', padding: 14, borderRadius: radius.md, borderWidth: 1 },
 });

@@ -33,7 +33,7 @@ export function initials(name = '') {
 
 // Deterministic pastel colour per company for the logo placeholder.
 export function colorFor(name = '') {
-  const palette = ['#6366F1', '#14B8A6', '#F59E0B', '#EC4899', '#0EA5E9', '#8B5CF6', '#10B981', '#F97316'];
+  const palette = ['#7B61FF', '#2E9E5B', '#D9822B', '#E5484D', '#0E7CBF', '#9B5DE5', '#3A3B44', '#C2410C'];
   let hash = 0;
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
   return palette[hash % palette.length];

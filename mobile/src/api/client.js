@@ -5,6 +5,12 @@ import seedJobs from '../data/seedJobs.json';
 
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
 
+// Session token, set by AuthContext after login. Sent as a Bearer token.
+let authToken = null;
+export function setAuthToken(token) {
+  authToken = token || null;
+}
+
 const offlineJobs = seedJobs.map((j) => ({ ...j, source: 'Driftwork sample', companyLogo: null }));
 
 async function request(path, options = {}) {
@@ -14,10 +20,18 @@ async function request(path, options = {}) {
     const res = await fetch(`${API_URL}${path}`, {
       ...options,
       signal: controller.signal,
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        ...(options.headers || {}),
+      },
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    if (!res.ok) {
+      const error = new Error(data.error || `Request failed (${res.status})`);
+      error.status = res.status;
+      throw error;
+    }
     return data;
   } catch (err) {
     if (err.name === 'AbortError') throw new Error('The request timed out. Is the server running?');
@@ -40,7 +54,7 @@ function filterOffline({ q = '', category, jobType }) {
   });
 }
 
-/** Returns { jobs, source, offline } */
+/** Returns { jobs, live, offline } */
 export async function fetchJobs(filters = {}) {
   const params = new URLSearchParams();
   if (filters.q) params.set('q', filters.q);
@@ -48,11 +62,12 @@ export async function fetchJobs(filters = {}) {
   if (filters.jobType) params.set('jobType', filters.jobType);
   if (filters.location) params.set('location', filters.location);
   if (filters.minSalary) params.set('minSalary', String(filters.minSalary));
+  params.set('limit', '200');
   try {
     const data = await request(`/api/jobs?${params}`, { timeout: 20000 });
-    return { jobs: data.jobs, source: data.source, offline: false };
+    return { jobs: data.jobs, live: data.live, offline: false };
   } catch {
-    return { jobs: filterOffline(filters), source: 'Offline sample data', offline: true };
+    return { jobs: filterOffline(filters), live: false, offline: true };
   }
 }
 
@@ -68,6 +83,28 @@ export async function fetchJob(id) {
 export function getCategoriesFrom(jobs) {
   return [...new Set(jobs.map((j) => j.category))].sort();
 }
+
+/** Which job boards the server pulls from, and when each was last refreshed. */
+export const fetchSources = () => request('/api/sources', { timeout: 15000 });
+
+// ---------- Accounts ----------
+const post = (path, body, method = 'POST') => request(path, { method, body: JSON.stringify(body) });
+
+export const auth = {
+  signup: (name, email, password) => post('/api/auth/signup', { name, email, password }),
+  login: (email, password) => post('/api/auth/login', { email, password }),
+  me: () => request('/api/me', { timeout: 15000 }).then((d) => d.user),
+  deleteAccount: () => request('/api/me', { method: 'DELETE' }),
+};
+
+// ---------- Cloud sync (signed-in users) ----------
+export const sync = {
+  getProfile: () => request('/api/me/profile').then((d) => d.profile),
+  putProfile: (profile) => post('/api/me/profile', { profile }, 'PUT'),
+  mergeTracker: (tracker) => post('/api/me/tracker/merge', { tracker }).then((d) => d.tracker),
+  putEntry: (jobId, entry) => post(`/api/me/tracker/${encodeURIComponent(jobId)}`, entry, 'PUT'),
+  deleteEntry: (jobId) => request(`/api/me/tracker/${encodeURIComponent(jobId)}`, { method: 'DELETE' }),
+};
 
 // ---------- AI ----------
 export const ai = {
