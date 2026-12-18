@@ -198,7 +198,7 @@ function Pill({ icon, text }) {
   return (
     <View style={[styles.pill, { backgroundColor: t.surfaceAlt }]}>
       <Ionicons name={icon} size={13} color={t.textMuted} />
-      <Text style={{ color: t.text, fontSize: 12.5, fontFamily: F[600] }}>{text}</Text>
+      <Text numberOfLines={1} style={{ color: t.text, fontSize: 12.5, fontFamily: F[600], flexShrink: 1 }}>{text}</Text>
     </View>
   );
 }
@@ -326,8 +326,8 @@ const styles = StyleSheet.create({
   header: { alignItems: 'center', gap: 8, paddingVertical: 8 },
   title: { fontSize: 22, fontFamily: F[800], textAlign: 'center', lineHeight: 28 },
   company: { fontSize: 14 },
-  metaRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginVertical: 4 },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill },
+  metaRow: { alignSelf: 'stretch', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginVertical: 4 },
+  pill: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill },
   tools: { flexDirection: 'row', gap: 8 },
   toolBtn: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 12, paddingHorizontal: 4, borderRadius: radius.md },
   askRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', paddingVertical: 2 },

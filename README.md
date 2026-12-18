@@ -8,6 +8,31 @@ A cross-platform (iOS · Android · Web) remote-jobs app with a team of AI caree
 
 ---
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/onboarding.png" width="200" alt="Onboarding" /><br/><sub>Onboarding</sub></td>
+    <td align="center"><img src="docs/screenshots/welcome.png" width="200" alt="Welcome" /><br/><sub>Welcome</sub></td>
+    <td align="center"><img src="docs/screenshots/signup.png" width="200" alt="Sign up" /><br/><sub>Sign up</sub></td>
+    <td align="center"><img src="docs/screenshots/discover-dark.png" width="200" alt="Discover" /><br/><sub>Discover</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/job-dark.png" width="200" alt="Job details + AI tools" /><br/><sub>Job details + AI tools</sub></td>
+    <td align="center"><img src="docs/screenshots/copilot-dark.png" width="200" alt="Career Copilot" /><br/><sub>Career Copilot</sub></td>
+    <td align="center"><img src="docs/screenshots/tracker-dark.png" width="200" alt="Application tracker" /><br/><sub>Application tracker</sub></td>
+    <td align="center"><img src="docs/screenshots/profile-dark.png" width="200" alt="Profile" /><br/><sub>Profile</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/settings-dark.png" width="200" alt="Settings & job sources" /><br/><sub>Settings & job sources</sub></td>
+    <td align="center"><img src="docs/screenshots/discover-light.png" width="200" alt="Discover (light)" /><br/><sub>Discover (light)</sub></td>
+    <td align="center"><img src="docs/screenshots/job-light.png" width="200" alt="Job details (light)" /><br/><sub>Job details (light)</sub></td>
+    <td align="center"><img src="docs/screenshots/tracker-light.png" width="200" alt="Tracker (light)" /><br/><sub>Tracker (light)</sub></td>
+  </tr>
+</table>
+
+<sub>Captured from the Expo web build with live listings from the six job boards. The profile and tracker hold sample data.</sub>
+
 ## What it does
 
 Driftwork helps people find remote jobs that actually fit them, and then helps them land those jobs.
