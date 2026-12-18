@@ -37,7 +37,7 @@ A cross-platform (iOS · Android · Web) remote-jobs app with a team of AI caree
   </tr>
 </table>
 
-<sub>Captured from the Expo web build with live listings from the six job boards. The profile, tracker and Copilot chats hold sample data.</sub>
+<sub>Captured from the Expo web build with live listings from the job boards, company career sites and Hacker News. The profile, tracker and Copilot chats hold sample data.</sub>
 
 ## What it does
 
