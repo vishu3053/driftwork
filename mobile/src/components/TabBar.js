@@ -17,7 +17,9 @@ export function useTabBarSpace() {
 
 const ICONS = { index: 'compass', copilot: 'sparkles', tracker: 'albums', profile: 'person' };
 
-export default function TabBar({ state, descriptors, navigation }) {
+// Expo Router 58 passes `emitter` and `navigateToTab(routeKey)` to custom tab bars (no `navigation`).
+// The `navigation` fallback keeps it working with the older React Navigation prop shape.
+export default function TabBar({ state, descriptors, emitter, navigateToTab, navigation }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   return (
@@ -30,16 +32,18 @@ export default function TabBar({ state, descriptors, navigation }) {
           const badge = options.tabBarBadge;
           const icon = ICONS[route.name] || 'ellipse';
           const onPress = () => {
-            const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-            if (!focused && !event.defaultPrevented) {
+            const event = (emitter ?? navigation)?.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+            if (!focused && !event?.defaultPrevented) {
               haptic.light();
-              navigation.navigate(route.name, route.params);
+              if (navigateToTab) navigateToTab(route.key);
+              else navigation?.navigate(route.name, route.params);
             }
           };
           return (
             <Pressable
               key={route.key}
               onPress={onPress}
+              onLongPress={() => (emitter ?? navigation)?.emit({ type: 'tabLongPress', target: route.key })}
               accessibilityRole="tab"
               accessibilityState={{ selected: focused }}
               accessibilityLabel={label}
