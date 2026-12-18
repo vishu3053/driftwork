@@ -188,7 +188,7 @@ cp .env.example .env      # then add a free Gemini API key (see below)
 npm run dev               # → http://localhost:4000
 ```
 
-**Offline mode (free):** without AI credentials the server still runs everything else. Job matching falls back to keyword scoring (skills, seniority, location and salary), the Copilot does a plain job search, and the app labels these results as offline. Resume tailoring and interview prep need AI. Settings shows whether AI is on. `GET /api/health` reports it as `ai.live`.
+**Offline mode (free):** without AI credentials the server still runs everything else. Job matching falls back to keyword scoring (skills, seniority, location and salary). The Copilot runs a ranked keyword search: skills in the question are matched against job titles and tags first, then results are ordered by fit with your profile. Resume tailoring and interview prep give a basic version built only from your profile and the posting. The app labels all of these as offline. Settings shows whether AI is on. `GET /api/health` reports it as `ai.live`.
 
 **AI setup** (only needed to turn AI on):
 - **Gemini (default, free tier):** create a key at [Google AI Studio](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY` in `server/.env`. On the free tier Google may use prompts to improve its products and human reviewers may read them, so the server leaves out the user's name and contact details. The free tier also can't be offered to users in the EEA, Switzerland or the UK. With billing enabled, set `GEMINI_PAID_TIER=true`.
@@ -211,7 +211,7 @@ npx expo start            # press i (iOS), a (Android), w (web), or scan the QR 
 
 > **Development build for native features.** Expo Go runs most of the app, but Face ID, Sign in with Apple, push notifications, the calendar and voice recording need a development build: `npx expo run:ios` / `npx expo run:android`, or `npx eas-cli build --profile development`. Push alerts also need an EAS project ID (`npx eas-cli init`). On the web, alerts show as in-app toasts, interviews download as `.ics` files and voice input uses the browser's speech recognition.
 
-> **Testing on a real phone?** `localhost` on the phone is the phone itself. Set `EXPO_PUBLIC_API_URL=http://<your-computer's-LAN-IP>:4000` (on macOS: `ipconfig getifaddr en0`) and keep the phone on the same Wi-Fi.
+> **Testing on a real phone?** Keep the phone and computer on the same network (Wi-Fi, or the phone's hotspot) and open the app in Expo Go from the QR code. In development the app talks to the API on the same computer that serves the app, so `EXPO_PUBLIC_API_URL=http://localhost:4000` works on the phone too. Set it to a full address only for a server elsewhere.
 
 ### API endpoints
 

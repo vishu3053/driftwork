@@ -3,9 +3,20 @@
 // data so the app is always demo-able; AI features need the server.
 import { fetch as streamingFetch } from 'expo/fetch';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import seedJobs from '../data/seedJobs.json';
 
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+// On a phone, "localhost" is the phone itself. In development the app is loaded from your computer's
+// dev server (Expo's hostUri, e.g. 172.20.10.2:8081), so the API on that same computer is used instead.
+function resolveApiUrl() {
+  const configured = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+  if (Platform.OS === 'web' || !__DEV__) return configured;
+  const devHost = Constants.expoConfig?.hostUri?.split(':')[0];
+  if (!devHost || !/\/\/(localhost|127\.0\.0\.1)(:|$)/.test(configured)) return configured;
+  return configured.replace(/\/\/(localhost|127\.0\.0\.1)/, `//${devHost}`);
+}
+export const API_URL = resolveApiUrl();
 
 // Session token, set by AuthContext after login. Sent as a Bearer token.
 let authToken = null;
@@ -189,10 +200,11 @@ export const ai = {
     request('/api/ai/match', { method: 'POST', body: JSON.stringify({ profile, jobIds }) }).then((d) =>
       d.matches.map((m) => ({ ...m, offline: d.mode === 'offline', reason: d.reason })),
     ),
+  // Without AI (or past the daily limit) the server returns a basic version built from the profile: `offline` says why.
   tailor: (profile, jobId) =>
-    request('/api/ai/tailor', { method: 'POST', body: JSON.stringify({ profile, jobId }) }).then((d) => d.result),
+    request('/api/ai/tailor', { method: 'POST', body: JSON.stringify({ profile, jobId }) }).then((d) => ({ ...d.result, offline: d.mode === 'offline' ? d.reason : null })),
   interview: (profile, jobId) =>
-    request('/api/ai/interview', { method: 'POST', body: JSON.stringify({ profile, jobId }) }).then((d) => d.result),
+    request('/api/ai/interview', { method: 'POST', body: JSON.stringify({ profile, jobId }) }).then((d) => ({ ...d.result, offline: d.mode === 'offline' ? d.reason : null })),
   chat: (profile, history) =>
     request('/api/agent/chat', { method: 'POST', body: JSON.stringify({ profile, history }), timeout: 180000 }),
   /** Resume PDF (base64) -> { fields, resume, mode }. */

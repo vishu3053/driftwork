@@ -4,6 +4,7 @@
 // - Google: OAuth client IDs in EXPO_PUBLIC_GOOGLE_{WEB,IOS,ANDROID}_CLIENT_ID (and the same IDs in
 //   the server's GOOGLE_CLIENT_IDS). Without the ID for this platform the button is hidden.
 // - Apple: iOS only, on a device or simulator with an Apple ID (the server needs APPLE_CLIENT_IDS).
+// A button also stays hidden until the server reports that provider as configured.
 // The app only receives an ID token; the server verifies it and signs the user in.
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
@@ -11,6 +12,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useAuth } from '../context/AuthContext';
+import { fetchHealth } from '../api/client';
 import { Button, ErrorBox } from './ui';
 import { haptic, toast } from './motion';
 import { F, useTheme } from '../theme';
@@ -28,11 +30,16 @@ export default function SocialSignIn() {
   const t = useTheme();
   const { socialSignIn } = useAuth();
   const [appleReady, setAppleReady] = useState(false);
+  // Only offer a provider the server is set up to verify (GET /api/health → social).
+  const [server, setServer] = useState({ google: false, apple: false });
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (Platform.OS === 'ios') AppleAuthentication.isAvailableAsync().then(setAppleReady).catch(() => {});
+    fetchHealth()
+      .then((h) => setServer({ google: !!h.social?.google, apple: !!h.social?.apple }))
+      .catch(() => {});
   }, []);
 
   const finish = async (provider, idToken, name) => {
@@ -61,7 +68,9 @@ export default function SocialSignIn() {
     }
   };
 
-  if (!googleReady && !appleReady) return null;
+  const showGoogle = googleReady && server.google;
+  const showApple = appleReady && server.apple;
+  if (!showGoogle && !showApple) return null;
   return (
     <View style={{ gap: 10 }}>
       <View style={styles.divider}>
@@ -69,8 +78,8 @@ export default function SocialSignIn() {
         <Text style={[styles.or, { color: t.textMuted }]}>or</Text>
         <View style={[styles.line, { backgroundColor: t.border }]} />
       </View>
-      {googleReady && <GoogleButton busy={busy === 'google'} onToken={(token) => finish('google', token)} onError={setError} />}
-      {appleReady && (
+      {showGoogle && <GoogleButton busy={busy === 'google'} onToken={(token) => finish('google', token)} onError={setError} />}
+      {showApple && (
         <AppleAuthentication.AppleAuthenticationButton
           buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
           buttonStyle={t.dark ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}

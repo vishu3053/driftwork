@@ -7,7 +7,7 @@ import { getAllJobs, getCategories, getCompany, getJobById, getSourceStatus, onJ
 import { matchJobs, tailorResume, interviewPrep } from './ai/features.js';
 import { runCopilot } from './ai/agent.js';
 import { AIError, MODEL, aiStatus, isOffline, toAIError, transcribe } from './ai/llm.js';
-import { keywordMatch, offlineCopilot } from './ai/offline.js';
+import { keywordMatch, offlineCopilot, offlineTailor, offlineInterview } from './ai/offline.js';
 import { OFFLINE } from './ai/errors.js';
 import { importResume } from './ai/resume.js';
 import { dailyLimitError, getUsage, limitReached, recordUsage } from './ai/usage.js';
@@ -170,6 +170,9 @@ async function aiRequest(req, live, fallback) {
     return { ...result, mode: 'ai', usage: recordUsage(userId) };
   } catch (err) {
     if (isOffline(err)) return offline('offline');
+    // Gemini overloaded (503) or the free tier's rate limit hit (429), even after retries:
+    // use the free fallback for now rather than failing.
+    if (fallback && (err.status === 503 || err.status === 429)) return offline('busy');
     throw err;
   }
 }
@@ -187,11 +190,11 @@ app.post('/api/ai/match', requireAuth, aiLimiter, handle(async (req) => {
 }));
 app.post('/api/ai/tailor', requireAuth, aiLimiter, handle(async (req) => {
   const [job] = await jobsFromIds([req.body.jobId]);
-  return aiRequest(req, async () => ({ result: await tailorResume(req.body.profile, job) }));
+  return aiRequest(req, async () => ({ result: await tailorResume(req.body.profile, job) }), async () => ({ result: offlineTailor(req.body.profile, job) }));
 }));
 app.post('/api/ai/interview', requireAuth, aiLimiter, handle(async (req) => {
   const [job] = await jobsFromIds([req.body.jobId]);
-  return aiRequest(req, async () => ({ result: await interviewPrep(req.body.profile, job) }));
+  return aiRequest(req, async () => ({ result: await interviewPrep(req.body.profile, job) }), async () => ({ result: offlineInterview(req.body.profile, job) }));
 }));
 
 // Resume PDF -> profile fields. Text extraction is free; filling the fields uses AI when it's available.
@@ -221,7 +224,7 @@ app.post('/api/agent/chat', requireAuth, aiLimiter, handle((req) =>
   aiRequest(
     req,
     () => runCopilot({ history: copilotHistory(req.body), profile: req.body.profile, userId: req.user.id }),
-    (reason) => offlineCopilot({ history: copilotHistory(req.body), reason }),
+    (reason) => offlineCopilot({ history: copilotHistory(req.body), profile: req.body.profile, reason }),
   )));
 
 // Streaming Copilot (Server-Sent Events): `step` events as tools run, `text` deltas as the reply
@@ -249,7 +252,7 @@ app.post('/api/agent/chat/stream', requireAuth, aiLimiter, async (req, res) => {
         onStep: (step) => send('step', step),
       }),
       async (reason) => {
-        const out = await offlineCopilot({ history, reason });
+        const out = await offlineCopilot({ history, profile: req.body.profile, reason });
         out.steps.forEach((step) => send('step', step));
         // Stream the canned reply word by word too, so both modes feel the same.
         for (const piece of out.reply.match(/\S+\s*/g) || []) {

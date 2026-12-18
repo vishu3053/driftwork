@@ -66,11 +66,21 @@ export function toAIError(err) {
   return new AIError(message || "Unknown AI error", 500);
 }
 
+// Gemini returns 500/503 when it's overloaded; Google recommends retrying with a short backoff.
 async function call(fn) {
-  try {
-    return await fn();
-  } catch (err) {
-    throw toAIError(err);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const status = err instanceof ApiError ? err.status : err?.status;
+      // Log the upstream error (status and message only, never the key) so failures can be diagnosed.
+      console.warn(`[gemini] ${status ?? "error"}: ${String(err?.message || err).replace(/key=[^&\s]+/g, "key=…").slice(0, 300)}`);
+      if (status >= 500 && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 800 * 2 ** attempt + Math.random() * 400));
+        continue;
+      }
+      throw toAIError(err);
+    }
   }
 }
 
@@ -105,29 +115,39 @@ async function generateTurn({ model, contents, config, onText }) {
       finishReason: response.candidates?.[0]?.finishReason,
     };
   }
-  const stream = await call(() => getClient().models.generateContentStream({ model, contents, config }));
-  const parts = [];
-  const calls = [];
-  let text = "";
-  let finishReason;
-  try {
-    for await (const chunk of stream) {
-      checkBlocked(chunk);
-      const candidate = chunk.candidates?.[0];
-      if (candidate?.finishReason) finishReason = candidate.finishReason;
-      for (const part of candidate?.content?.parts || []) {
-        parts.push(part);
-        if (part.functionCall) calls.push(part.functionCall);
-        else if (part.text && !part.thought) {
-          text += part.text;
-          onText(part.text);
+  // A stream can fail partway when Gemini is overloaded: retry while nothing has been shown yet.
+  for (let attempt = 0; ; attempt++) {
+    const stream = await call(() => getClient().models.generateContentStream({ model, contents, config }));
+    const parts = [];
+    const calls = [];
+    let text = "";
+    let finishReason;
+    try {
+      for await (const chunk of stream) {
+        checkBlocked(chunk);
+        const candidate = chunk.candidates?.[0];
+        if (candidate?.finishReason) finishReason = candidate.finishReason;
+        for (const part of candidate?.content?.parts || []) {
+          parts.push(part);
+          if (part.functionCall) calls.push(part.functionCall);
+          else if (part.text && !part.thought) {
+            text += part.text;
+            onText(part.text);
+          }
         }
       }
+      return { content: { role: "model", parts }, calls, text, finishReason };
+    } catch (err) {
+      if (err instanceof AIError) throw err;
+      const status = err instanceof ApiError ? err.status : err?.status;
+      console.warn(`[gemini] stream ${status ?? "error"}: ${String(err?.message || err).replace(/key=[^&\s]+/g, "key=…").slice(0, 300)}`);
+      if (status >= 500 && !text && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 800 * 2 ** attempt + Math.random() * 400));
+        continue;
+      }
+      throw toAIError(err);
     }
-  } catch (err) {
-    throw toAIError(err);
   }
-  return { content: { role: "model", parts }, calls, text, finishReason };
 }
 
 /**

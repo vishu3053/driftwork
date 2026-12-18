@@ -54,7 +54,7 @@ export default function JobDetails() {
     if (!requireAccount()) return;
     if (!profileComplete) return;
     if (name === 'fit' && match) return;
-    if (name !== 'fit' && results[name]) return;
+    if (name !== 'fit' && results[name] && results[name].offline !== 'busy') return; // a "busy" basic version can be retried
     setBusy(name);
     try {
       if (name === 'fit') {
@@ -251,10 +251,28 @@ function FitResult({ match }) {
   );
 }
 
+function OfflineNote({ reason }) {
+  const t = useTheme();
+  if (!reason) return null;
+  return (
+    <View style={[styles.offlineNote, { backgroundColor: t.surfaceAlt }]}>
+      <Ionicons name="information-circle-outline" size={16} color={t.textMuted} />
+      <Text style={{ color: t.textMuted, fontSize: 12.5, lineHeight: 18, flex: 1 }}>
+        {reason === 'daily_limit'
+          ? "Basic version: you've used today's AI requests. It's built from your profile and the posting; edit it before you use it."
+          : reason === 'busy'
+            ? 'Basic version: Gemini is very busy right now. Tap the button again in a minute for the full AI version.'
+          : 'Basic version: AI is off on the server. It’s built from your profile and the posting; edit it before you use it.'}
+      </Text>
+    </View>
+  );
+}
+
 function TailorResult({ data, onCopy }) {
   const t = useTheme();
   return (
     <View style={{ gap: 10 }}>
+      <OfflineNote reason={data.offline} />
       <Text style={[styles.subhead, { color: t.textMuted }]}>Headline</Text>
       <Text style={{ color: t.text, fontFamily: F[700], fontSize: 15 }}>{data.headline}</Text>
       <Text style={[styles.subhead, { color: t.textMuted }]}>Summary</Text>
@@ -267,6 +285,16 @@ function TailorResult({ data, onCopy }) {
           <Tag key={k} label={k} />
         ))}
       </View>
+      {!!data.missingSkills?.length && (
+        <>
+          <Text style={[styles.subhead, { color: t.textMuted }]}>In the posting, not in your profile</Text>
+          <View style={styles.tags}>
+            {data.missingSkills.map((k) => (
+              <Tag key={k} label={k} />
+            ))}
+          </View>
+        </>
+      )}
       <Text style={[styles.subhead, { color: t.textMuted }]}>Cover letter</Text>
       <View style={[styles.letter, { backgroundColor: t.surfaceAlt }]}>
         <Text style={{ color: t.text, lineHeight: 21, fontSize: 14 }}>{data.coverLetter}</Text>
@@ -293,6 +321,7 @@ function InterviewResult({ data }) {
   };
   return (
     <View style={{ gap: 8 }}>
+      <OfflineNote reason={data.offline} />
       <Accordion type="single" theme={accordionTheme}>
         {data.questions.map((q, i) => (
           <AccordionItem key={i} value={`q${i}`} pop>
@@ -327,6 +356,7 @@ function InterviewResult({ data }) {
 }
 
 const styles = StyleSheet.create({
+  offlineNote: { flexDirection: 'row', gap: 8, alignItems: 'flex-start', padding: 10, borderRadius: radius.md },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: { alignItems: 'center', gap: 8, paddingVertical: 8 },
   title: { fontSize: 22, fontFamily: F[800], textAlign: 'center', lineHeight: 28 },

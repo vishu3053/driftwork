@@ -231,7 +231,7 @@ export async function getCompany(name) {
 }
 
 // Common skills, used with job tags for "suggestions as you type".
-const COMMON_SKILLS = [
+export const COMMON_SKILLS = [
   'JavaScript', 'TypeScript', 'React', 'React Native', 'Next.js', 'Node.js', 'Express', 'Vue', 'Angular', 'Svelte',
   'HTML', 'CSS', 'Tailwind CSS', 'Python', 'Django', 'Flask', 'FastAPI', 'Java', 'Spring', 'Kotlin', 'Swift', 'SwiftUI',
   'Go', 'Rust', 'C#', '.NET', 'C++', 'PHP', 'Laravel', 'Ruby', 'Ruby on Rails', 'Elixir', 'Scala', 'Flutter', 'Dart',

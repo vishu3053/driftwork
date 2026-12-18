@@ -433,7 +433,11 @@ function AssistantMessage({ message, isSaved, toggleSave }) {
       )}
       {!!message.offline && (
         <Text style={{ color: t.textMuted, fontSize: 12 }}>
-          {message.offline === 'daily_limit' ? 'Keyword search: today’s AI requests are used up.' : 'Keyword search: AI is offline on the server.'}
+          {message.offline === 'daily_limit'
+            ? 'Keyword search: today’s AI requests are used up.'
+            : message.offline === 'busy'
+              ? 'Keyword search: Gemini is busy, ask again in a minute.'
+              : 'Keyword search: AI is offline on the server.'}
         </Text>
       )}
       {(message.actions || []).map((a, i) =>
