@@ -96,9 +96,12 @@ export default function Discover() {
       setSortByMatch(true);
       const best = [...result].sort((a, b) => b.score - a.score)[0];
       const bestJob = target.find((j) => j.id === best?.jobId);
-      toast.success(`Scored ${result.length} jobs`, {
-        description: bestJob ? `Top match: ${bestJob.title} (${best.score}%)` : undefined,
-      });
+      const top = bestJob ? `Top match: ${bestJob.title} (${best.score}%)` : '';
+      if (result[0]?.offline) {
+        toast(`Scored ${result.length} jobs by keywords`, { description: `AI is offline, so these are keyword estimates. ${top}`.trim() });
+      } else {
+        toast.success(`Scored ${result.length} jobs`, { description: top || undefined });
+      }
     } catch (err) {
       setMatchError(err.message);
     } finally {

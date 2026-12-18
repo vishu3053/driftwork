@@ -57,8 +57,8 @@ function Root({ fontsReady }) {
   const wasEntered = useRef(null); // null until the saved session has loaded, so cold starts keep deep links
   useEffect(() => {
     if (!ready) return;
-    // On a cold start, keep a deep link or web refresh on /login or /signup instead of forcing Welcome.
-    const onAuthScreen = wasEntered.current === null && ['/login', '/signup'].includes(pathnameRef.current);
+    // On a cold start, keep a deep link or web refresh on an auth screen instead of forcing Welcome.
+    const onAuthScreen = wasEntered.current === null && ['/login', '/signup', '/forgot-password'].includes(pathnameRef.current);
     if (onboarded && !entered && !onAuthScreen) setTimeout(() => router.replace('/welcome'), 0);
     else if (entered && wasEntered.current === false) setTimeout(() => router.replace('/'), 0);
     wasEntered.current = entered;
@@ -91,6 +91,7 @@ function Root({ fontsReady }) {
             <Stack.Screen name="welcome" options={{ headerShown: false, animation: 'fade' }} />
             <Stack.Screen name="login" options={{ title: '', headerBackTitle: 'Back' }} />
             <Stack.Screen name="signup" options={{ title: '', headerBackTitle: 'Back' }} />
+            <Stack.Screen name="forgot-password" options={{ title: '', headerBackTitle: 'Back' }} />
           </Stack.Protected>
 
           {/* The app itself: signed in, or browsing as a guest. */}

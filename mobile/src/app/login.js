@@ -77,6 +77,13 @@ export default function Login() {
         onSubmitEditing={submit}
         error={errors.password}
       />
+      <Text
+        style={[styles.forgot, { color: t.text }]}
+        onPress={() => router.push({ pathname: '/forgot-password', params: email.trim() ? { email: email.trim() } : {} })}
+        suppressHighlighting
+      >
+        Forgot password?
+      </Text>
       <ErrorBox message={serverError} />
       <Button title="Log in" icon="log-in-outline" loading={busy} onPress={submit} style={{ marginTop: 6 }} />
     </AuthScreen>
@@ -85,4 +92,5 @@ export default function Login() {
 
 const styles = StyleSheet.create({
   footer: { textAlign: 'center', fontSize: 14, fontFamily: F[500], marginTop: 24 },
+  forgot: { alignSelf: 'flex-end', fontSize: 13.5, fontFamily: F[700], marginTop: -6 },
 });

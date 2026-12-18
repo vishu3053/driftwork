@@ -7,7 +7,7 @@ import Constants from 'expo-constants';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
-import { API_URL, fetchSources } from '../api/client';
+import { API_URL, fetchHealth, fetchSources } from '../api/client';
 import { Button, Card, SectionTitle } from '../components/ui';
 import { toast } from '../components/motion';
 import { F, radius, useTheme, useThemePref } from '../theme';
@@ -31,11 +31,15 @@ export default function Settings() {
   const { syncing, tracker } = useApp();
   const [sources, setSources] = useState(null);
   const [sourcesError, setSourcesError] = useState('');
+  const [health, setHealth] = useState(null);
 
   useEffect(() => {
     fetchSources()
       .then(setSources)
       .catch((err) => setSourcesError(err.message));
+    fetchHealth()
+      .then(setHealth)
+      .catch(() => {});
   }, []);
 
   const signOut = () =>
@@ -110,6 +114,24 @@ export default function Settings() {
           );
         })}
       </View>
+
+      {/* AI status */}
+      <SectionTitle icon="sparkles-outline">AI</SectionTitle>
+      <Card style={styles.aiCard}>
+        <View style={[styles.statusDot, { marginTop: 6, backgroundColor: !health ? t.textMuted : health.ai?.live ? t.success : t.warning }]} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={[styles.sourceName, { color: t.text }]}>
+            {!health ? 'Checking…' : health.ai?.live ? `On · ${health.ai.model}` : 'Offline mode'}
+          </Text>
+          <Text style={[styles.muted, { color: t.textMuted }]}>
+            {!health
+              ? ' '
+              : health.ai?.live
+                ? 'Match scores, resume tailoring, interview prep and the Copilot use Claude.'
+                : 'No Claude credentials on the server. Matching uses keyword scoring and the Copilot does a plain job search, for free. Tailoring and interview prep need AI.'}
+          </Text>
+        </View>
+      </Card>
 
       {/* Job sources */}
       <SectionTitle icon="globe-outline">Job sources</SectionTitle>
@@ -196,6 +218,7 @@ const styles = StyleSheet.create({
   segItem: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 42, borderRadius: radius.pill },
   segText: { fontSize: 13.5, fontFamily: F[700] },
   source: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
+  aiCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   statusDot: { width: 9, height: 9, borderRadius: 5 },
   sourceName: { fontSize: 15, fontFamily: F[700] },
   muted: { fontSize: 12.5, fontFamily: F[500] },

@@ -87,6 +87,9 @@ export function getCategoriesFrom(jobs) {
 /** Which job boards the server pulls from, and when each was last refreshed. */
 export const fetchSources = () => request('/api/sources', { timeout: 15000 });
 
+/** Server status, including whether AI is live or running on free offline fallbacks. */
+export const fetchHealth = () => request('/api/health', { timeout: 15000 });
+
 // ---------- Accounts ----------
 const post = (path, body, method = 'POST') => request(path, { method, body: JSON.stringify(body) });
 
@@ -95,6 +98,9 @@ export const auth = {
   login: (email, password) => post('/api/auth/login', { email, password }),
   me: () => request('/api/me', { timeout: 15000 }).then((d) => d.user),
   deleteAccount: () => request('/api/me', { method: 'DELETE' }),
+  // Password reset: email a 6-digit code, then trade it (with a new password) for a session.
+  forgotPassword: (email) => post('/api/auth/forgot-password', { email }),
+  resetPassword: (email, code, password) => post('/api/auth/reset-password', { email, code, password }),
 };
 
 // ---------- Cloud sync (signed-in users) ----------
@@ -109,7 +115,10 @@ export const sync = {
 // ---------- AI ----------
 export const ai = {
   match: (profile, jobIds) =>
-    request('/api/ai/match', { method: 'POST', body: JSON.stringify({ profile, jobIds }) }).then((d) => d.matches),
+    // `offline: true` marks keyword-based scores from the server's free fallback (no Claude credentials).
+    request('/api/ai/match', { method: 'POST', body: JSON.stringify({ profile, jobIds }) }).then((d) =>
+      d.matches.map((m) => ({ ...m, offline: d.mode === 'offline' })),
+    ),
   tailor: (profile, jobId) =>
     request('/api/ai/tailor', { method: 'POST', body: JSON.stringify({ profile, jobId }) }).then((d) => d.result),
   interview: (profile, jobId) =>

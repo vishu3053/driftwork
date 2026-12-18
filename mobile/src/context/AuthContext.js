@@ -84,6 +84,8 @@ export function AuthProvider({ children }) {
       continueAsGuest: () => saveFlags({ onboarded: true, guest: true }),
       login: async (email, password) => startSession(await auth.login(email, password)),
       signup: async (name, email, password) => startSession(await auth.signup(name, email, password)),
+      requestPasswordReset: (email) => auth.forgotPassword(email),
+      resetPassword: async (email, code, password) => startSession(await auth.resetPassword(email, code, password)),
       logout: async () => {
         await clearSession();
         saveFlags({ guest: false });

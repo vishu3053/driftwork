@@ -39,7 +39,7 @@ Driftwork helps people find remote jobs that actually fit them, and then helps t
 
 | Feature | What it does |
 |---|---|
-| **Onboarding, accounts & splash** | Animated launch splash, three-slide onboarding, sign up / log in (or continue as a guest), and Settings with theme switcher, job-source status and account deletion. |
+| **Onboarding, accounts & splash** | Animated launch splash, three-slide onboarding, sign up / log in (or continue as a guest), password reset by emailed code, and Settings with theme switcher, job-source status and account deletion. |
 | **Discover** | Live remote job feed from six job boards with search, category chips, job-type and salary filters, pull-to-refresh. Works offline with sample data. |
 | **AI Match Agent** | Scores jobs 0–100 against your profile (skills, seniority, location, salary) with reasons and missing skills, then sorts the feed by best match. |
 | **Career Copilot** (agent) | Chat with a tool-using AI agent that searches the job board, reads postings, pulls market stats and saves jobs to your tracker. The app shows every step the agent took. |
@@ -84,6 +84,7 @@ flowchart LR
 | Data | Where |
 |---|---|
 | Accounts | `server/data/driftwork.db` (SQLite via Node's built-in `node:sqlite`). Passwords are salted **scrypt** hashes, never plain text. |
+| Password reset codes | 6 digits, stored hashed in SQLite, valid 15 minutes and 5 tries, emailed over SMTP (printed in the server console during local development). A reset signs out every other session. |
 | Session | A signed JWT (30 days), kept in the device keychain with `expo-secure-store` (web falls back to local storage). |
 | Profile and tracker | Cached on the device (AsyncStorage). When signed in, also stored in SQLite and synced, so they follow the account. Jobs saved as a guest are merged into the account on sign-in. Signing out clears them from the device. |
 | Match scores and Copilot chat | Device only. |
@@ -110,7 +111,7 @@ The single-shot features (`server/src/ai/features.js`) use **structured outputs*
 - **Design:** "Midnight Lime" theme (ink, lime and lavender, inspired by current Dribbble mobile shots), Plus Jakarta Sans, floating pill tab bar
 - **Accounts:** expo-secure-store, expo-splash-screen, expo-font
 - **Backend:** Node.js 22.13+, Express, `@anthropic-ai/sdk`, SQLite (`node:sqlite`), jsonwebtoken, express-rate-limit
-- **AI:** Claude (`claude-opus-5-5` by default) with tool use, structured outputs and server-side refusal fallbacks
+- **AI:** Claude (`claude-haiku-5-5` by default, the cheapest current model; set `CLAUDE_MODEL=claude-opus-5-5` for the strongest) with tool use and structured outputs, plus a free offline mode (below)
 - **Data:** six free, keyless remote-job APIs (below), refreshed every 3–6 hours, plus bundled sample data for offline demos
 
 ### Job sources
@@ -166,9 +167,13 @@ cp .env.example .env      # then add your Claude credentials (see below)
 npm run dev               # → http://localhost:4000
 ```
 
-**Claude credentials** (only the AI features need them; jobs work without):
+**Offline mode (free):** without Claude credentials the server still runs everything else. Job matching falls back to keyword scoring (skills, seniority, location and salary), the Copilot does a plain job search, and the app labels these results as offline. Resume tailoring and interview prep need AI. Settings shows whether AI is on. `GET /api/health` reports it as `ai.live`.
+
+**Claude credentials** (only needed to turn AI on):
 - Easiest: install Anthropic's CLI (`brew install anthropics/tap/ant`) and run `ant auth login`. This is a browser sign-in to a Claude Console account, and no key is needed.
 - Or: create an API key in the [Claude Console](https://platform.claude.com) and set `ANTHROPIC_API_KEY` in `server/.env`.
+
+**Email (optional):** password reset codes are printed in the server console until you set `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` in `server/.env`. Any SMTP provider works, including free ones (Gmail with an app password, Brevo, Resend).
 
 ### 2. Start the app
 ```bash
@@ -187,6 +192,8 @@ npx expo start            # press i (iOS), a (Android), w (web), or scan the QR 
 | GET | `/api/health` | Status, model, live vs sample data |
 | POST | `/api/auth/signup` | `{ name, email, password }` → `{ token, user }` (rate-limited) |
 | POST | `/api/auth/login` | `{ email, password }` → `{ token, user }` (rate-limited) |
+| POST | `/api/auth/forgot-password` | `{ email }` → emails a 6-digit reset code (same reply whether or not the account exists) |
+| POST | `/api/auth/reset-password` | `{ email, code, password }` → `{ token, user }`; signs out other sessions |
 | GET / DELETE | `/api/me` | Current user / delete the account and its data |
 | GET / PUT | `/api/me/profile` | Synced career profile |
 | GET | `/api/me/tracker` | Synced tracker |
@@ -218,7 +225,7 @@ Before publishing, change `ios.bundleIdentifier` and `android.package` in `app.j
 
 - Stream Copilot replies token by token (SSE)
 - Push notifications for new high-match jobs (a scheduled background agent)
-- Sign in with Apple / Google, and password reset by email
+- Sign in with Apple / Google
 - Resume PDF upload and parsing
 - Evaluation set for the match agent (measure scoring quality as prompts change)
 

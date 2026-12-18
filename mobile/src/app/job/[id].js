@@ -224,7 +224,9 @@ function FitResult({ match }) {
         <ScoreRing score={match.score} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={{ color: t.text, fontFamily: F[800], fontSize: 17, textTransform: 'capitalize' }}>{match.verdict} fit</Text>
-          <Text style={{ color: t.textMuted, fontSize: 13 }}>Match score vs. your profile</Text>
+          <Text style={{ color: t.textMuted, fontSize: 13 }}>
+            {match.offline ? 'Keyword estimate (AI is offline)' : 'Match score vs. your profile'}
+          </Text>
         </View>
       </View>
       {match.reasons.map((r, i) => (

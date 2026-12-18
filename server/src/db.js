@@ -3,6 +3,7 @@
 //
 // Tables:
 //   users     – accounts (password stored as a salted scrypt hash, never plain text)
+//   password_resets – short-lived reset codes (hashed)
 //   profiles  – each user's career profile (JSON)
 //   tracker   – each user's saved jobs + application status
 //   jobs      – cached job listings from all sources, so restarts don't re-hit the APIs
@@ -26,6 +27,15 @@ db.exec(`
     name          TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     created_at    INTEGER NOT NULL
+  );
+
+  -- One active reset code per user: stored as a hash, expires after 15 minutes, 5 tries.
+  CREATE TABLE IF NOT EXISTS password_resets (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    code_hash  TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS profiles (
@@ -74,4 +84,9 @@ export function transaction(fn) {
     db.exec('ROLLBACK');
     throw err;
   }
+}
+
+// Migration: token_version lets a password reset sign out every existing session.
+if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'token_version')) {
+  db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
 }

@@ -6,8 +6,9 @@ import { rateLimit } from 'express-rate-limit';
 import { getAllJobs, getCategories, getJobById, getSourceStatus, searchJobs } from './jobs.js';
 import { matchJobs, tailorResume, interviewPrep } from './ai/features.js';
 import { runCopilot } from './ai/agent.js';
-import { MODEL, toAIError, AIError } from './ai/claude.js';
-import { HttpError, deleteUser, login, requireAuth, signup } from './auth.js';
+import { MODEL, toAIError, AIError, aiStatus, isOffline } from './ai/claude.js';
+import { keywordMatch, offlineCopilot } from './ai/offline.js';
+import { HttpError, deleteUser, login, requestPasswordReset, requireAuth, resetPassword, signup } from './auth.js';
 import { deleteTrackerEntry, getProfile, getTracker, mergeTracker, saveProfile, upsertTrackerEntry } from './userData.js';
 
 const app = express();
@@ -22,7 +23,7 @@ const handle = (fn) => async (req, res) => {
   } catch (err) {
     const e = err instanceof HttpError || err instanceof AIError ? err : toAIError(err);
     console.error(`[${req.method} ${req.path}]`, err.message);
-    res.status(e.status || 500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
   }
 };
 
@@ -35,12 +36,19 @@ const aiLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 60, standardHeade
 // ---------- Health ----------
 app.get('/api/health', handle(async () => {
   const { live, jobs } = await getAllJobs();
-  return { ok: true, model: MODEL, liveJobs: live, jobCount: jobs.length };
+  return { ok: true, model: MODEL, ai: aiStatus(), liveJobs: live, jobCount: jobs.length };
 }));
 
 // ---------- Auth ----------
 app.post('/api/auth/signup', authLimiter, handle((req) => signup(req.body || {})));
 app.post('/api/auth/login', authLimiter, handle((req) => login(req.body || {})));
+// Password reset: stricter limits on top of the per-code attempt cap.
+const resetRequestLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
+  message: { error: 'Too many reset requests. Please wait a few minutes and try again.' } });
+const resetVerifyLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 15, standardHeaders: 'draft-8', legacyHeaders: false,
+  message: { error: 'Too many attempts. Please wait a few minutes and try again.' } });
+app.post('/api/auth/forgot-password', resetRequestLimiter, handle((req) => requestPasswordReset(req.body || {})));
+app.post('/api/auth/reset-password', resetVerifyLimiter, handle((req) => resetPassword(req.body || {})));
 app.get('/api/me', requireAuth, handle((req) => ({ user: req.user })));
 app.delete('/api/me', requireAuth, handle((req) => {
   deleteUser(req.user.id);
@@ -87,13 +95,35 @@ async function jobsFromIds(ids = []) {
   if (!jobs.length) throw new HttpError(400, 'No valid jobs provided');
   return jobs;
 }
-app.post('/api/ai/match', requireAuth, aiLimiter, handle(async (req) => ({ matches: await matchJobs(req.body.profile, await jobsFromIds(req.body.jobIds)) })));
+// Offline mode: without working Claude credentials, matching and the Copilot use free
+// fallbacks (keyword scoring, plain job search) and say so via `mode: 'offline'`.
+async function withOfflineFallback(live, offline) {
+  if (!aiStatus().live) return { ...(await offline()), mode: 'offline' };
+  try {
+    return { ...(await live()), mode: 'ai' };
+  } catch (err) {
+    if (isOffline(err)) return { ...(await offline()), mode: 'offline' };
+    throw err;
+  }
+}
+app.post('/api/ai/match', requireAuth, aiLimiter, handle(async (req) => {
+  const jobs = await jobsFromIds(req.body.jobIds);
+  return withOfflineFallback(
+    async () => ({ matches: await matchJobs(req.body.profile, jobs) }),
+    async () => ({ matches: keywordMatch(req.body.profile, jobs) }),
+  );
+}));
 app.post('/api/ai/tailor', requireAuth, aiLimiter, handle(async (req) => ({ result: await tailorResume(req.body.profile, (await jobsFromIds([req.body.jobId]))[0]) })));
 app.post('/api/ai/interview', requireAuth, aiLimiter, handle(async (req) => ({ result: await interviewPrep(req.body.profile, (await jobsFromIds([req.body.jobId]))[0]) })));
-app.post('/api/agent/chat', requireAuth, aiLimiter, handle((req) => runCopilot({ history: req.body.history, profile: req.body.profile })));
+app.post('/api/agent/chat', requireAuth, aiLimiter, handle((req) =>
+  withOfflineFallback(
+    () => runCopilot({ history: req.body.history, profile: req.body.profile }),
+    () => offlineCopilot({ history: req.body.history }),
+  )));
 
 const PORT = Number(process.env.PORT) || 4000;
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Driftwork API running on http://localhost:${PORT} (model: ${MODEL})`);
+  const ai = aiStatus();
+  console.log(`Driftwork API running on http://localhost:${PORT} (model: ${MODEL}, AI ${ai.live ? 'on' : 'offline: free fallbacks active'})`);
   getAllJobs(); // warm the job cache
 });
