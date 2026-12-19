@@ -1,6 +1,7 @@
 // Local notifications (reminders, job alerts). Phones only: browsers get in-app reminders instead.
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 
 export const notificationsSupported = Platform.OS !== 'web';
 
@@ -8,6 +9,16 @@ if (notificationsSupported) {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
   });
+}
+
+// Android 8+ shows notifications only through a channel. Server pushes use this one too (channelId 'default').
+export const ANDROID_CHANNEL = 'default';
+if (Platform.OS === 'android') {
+  Notifications.setNotificationChannelAsync(ANDROID_CHANNEL, {
+    name: 'Job alerts and reminders',
+    importance: AndroidImportance.HIGH,
+    lightColor: '#C8F560',
+  }).catch(() => {});
 }
 
 /** Asks for permission once; returns true if notifications can be shown. */

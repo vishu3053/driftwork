@@ -146,6 +146,8 @@ export async function pushNewMatches() {
         body: `${first.title} at ${first.company}${result.newCount > 1 ? ` and ${result.newCount - 1} more` : ''}`,
         data: { url: `/searches?open=${row.id}` },
         sound: 'default',
+        channelId: 'default', // the Android channel the app creates (utils/notify.js)
+        priority: 'high',
       });
     }
   }
