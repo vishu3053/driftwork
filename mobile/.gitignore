@@ -42,3 +42,6 @@ yarn-error.*
 
 # local env
 .env
+
+# Firebase config for Android push (see app.config.js)
+google-services.json

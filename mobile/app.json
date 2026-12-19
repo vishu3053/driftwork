@@ -75,6 +75,12 @@
       "expo-sharing",
       "expo-document-picker"
     ],
-    "backgroundColor": "#0A0A0B"
+    "backgroundColor": "#0A0A0B",
+    "extra": {
+      "eas": {
+        "projectId": "406f6c89-93a4-4efa-a851-c925dd7988cc"
+      }
+    },
+    "owner": "vishu3053"
   }
 }
